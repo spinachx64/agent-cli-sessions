@@ -21,6 +21,14 @@ const archived = byID('archived');
 const countEl = byID('count');
 const newDirectory = byID('new-directory');
 const status = byID('status');
+const installGuide = byID('install-guide');
+const installGuideIcon = byID('install-guide-icon');
+const installGuideTitle = byID('install-guide-title');
+const installGuideDesc = byID('install-guide-desc');
+const installGuideCmd = byID('install-guide-cmd');
+const installCopyBtn = byID('install-copy-btn');
+const installRecheckBtn = byID('install-recheck-btn');
+const installDocsLink = byID('install-docs-link');
 const actionStatus = byID('action-status');
 const directories = byID('directories');
 const listSurface = byID('list-surface');
@@ -66,6 +74,12 @@ const agentConfig = {
   pi: { name: 'Pi', supportsArchive: false },
 };
 
+let enabledAgents = ['codex', 'agy', 'pi'];
+let agentStates = {
+  codex: { id: 'codex', name: 'Codex', installed: true, installCommand: 'npm install -g @openai/codex', docsUrl: '' },
+  agy: { id: 'agy', name: 'Antigravity', installed: true, installCommand: 'curl -fsSL https://antigravity.google/install.sh | sh', docsUrl: '' },
+  pi: { id: 'pi', name: 'Pi', installed: true, installCommand: 'npm install -g @earendil-works/pi-coding-agent', docsUrl: '' },
+};
 let launchers = [
   { id: 'codex', label: 'Codex', sub: 'codex', brand: 'codex', tag: '' },
   { id: 'agy', label: 'Antigravity', sub: 'agy', brand: 'agy', tag: '' },
@@ -81,8 +95,13 @@ let currentAgent = 'codex';
 let currentPalette = 'orange';
 let currentTheme = 'system';
 let launchHistory = [];
+let hasSavedTerminal = false;
 try {
-  if (localStorage.getItem(KEYS.terminal) === 'terminal') terminal.value = 'terminal';
+  const savedTerm = localStorage.getItem(KEYS.terminal);
+  if (savedTerm === 'terminal' || savedTerm === 'iterm2') {
+    terminal.value = savedTerm;
+    hasSavedTerminal = true;
+  }
   const savedAgent = localStorage.getItem(KEYS.agent);
   if (savedAgent && agentConfig[savedAgent]) currentAgent = savedAgent;
   const savedPalette = localStorage.getItem(KEYS.palette);
@@ -144,17 +163,30 @@ function applyAppearance() {
   syncCodexLogos();
 }
 
+function isAgentInstalled(agent) {
+  return agentStates[agent]?.installed !== false;
+}
+
 function syncAgentUI() {
+  if (enabledAgents.length > 0 && !enabledAgents.includes(currentAgent)) {
+    currentAgent = enabledAgents[0];
+  }
   const cfg = activeAgent();
   document.title = `${cfg.name} · Agent Sessions`;
-  agentCodex.setAttribute('aria-pressed', String(currentAgent === 'codex'));
-  agentAgy.setAttribute('aria-pressed', String(currentAgent === 'agy'));
-  agentPi.setAttribute('aria-pressed', String(currentAgent === 'pi'));
-  archived.hidden = !cfg.supportsArchive;
-  if (!cfg.supportsArchive && view === 'archived') view = 'directory';
-  badgeCodex.textContent = activeCache.codex ? String(activeCache.codex.length) : '—';
-  badgeAgy.textContent = activeCache.agy ? String(activeCache.agy.length) : '—';
-  badgePi.textContent = activeCache.pi ? String(activeCache.pi.length) : '—';
+  const tabMap = { codex: [agentCodex, badgeCodex], agy: [agentAgy, badgeAgy], pi: [agentPi, badgePi] };
+  for (const [id, [btn, badge]] of Object.entries(tabMap)) {
+    const enabled = enabledAgents.includes(id);
+    btn.hidden = !enabled;
+    btn.setAttribute('aria-pressed', String(currentAgent === id));
+    if (!enabled) continue;
+    if (!isAgentInstalled(id)) {
+      badge.textContent = '未安装';
+    } else {
+      badge.textContent = activeCache[id] ? String(activeCache[id].length) : '—';
+    }
+  }
+  archived.hidden = !cfg.supportsArchive || !isAgentInstalled(currentAgent);
+  if (archived.hidden && view === 'archived') view = 'directory';
 }
 
 function element(tag, text = '', className = '') {
@@ -322,13 +354,23 @@ async function loadAppConfig() {
     const response = await fetch('/api/config', { cache: 'no-store' });
     if (!response.ok) return;
     const data = await response.json();
-    if (Array.isArray(data?.launchers) && data.launchers.length > 0) {
+    if (!hasSavedTerminal && (data?.defaultTerminal === 'iterm2' || data?.defaultTerminal === 'terminal')) {
+      terminal.value = data.defaultTerminal;
+    }
+    if (Array.isArray(data?.agents) && data.agents.length > 0) {
+      enabledAgents = data.agents.map(a => a.id);
+      const nextStates = {};
+      for (const a of data.agents) nextStates[a.id] = a;
+      agentStates = nextStates;
+    }
+    if (Array.isArray(data?.launchers)) {
       launchers = data.launchers;
     }
     if (Array.isArray(data?.favoriteDirectories)) {
       favoriteDirectories = data.favoriteDirectories;
     }
   } catch {}
+  syncAgentUI();
   renderConfiguredControls();
   render();
 }
@@ -487,7 +529,7 @@ function focusRelatedSessions(parentId) {
   search.focus();
 }
 
-function sessionRow(session, showPath, selectable = false, relations = null) {
+function sessionRow(session, showPath, selectable = false, relations = null, renamable = false) {
   const isSelected = selectable && selectedIds.has(session.id);
   const parentRef = session.forkedFromId || session.parentId || '';
   const isDerived = Boolean(parentRef) || (session.source || '').startsWith('subAgent');
@@ -517,7 +559,17 @@ function sessionRow(session, showPath, selectable = false, relations = null) {
   }
 
   const main = element('div', '', 'session-main');
-  main.append(element('div', session.title, 'session-title'));
+  const titleEl = element('div', session.title, 'session-title');
+  main.append(titleEl);
+
+  if (renamable) {
+    row.classList.add('is-renamable');
+    titleEl.title = '双击重命名';
+    row.addEventListener('dblclick', event => {
+      if (event.target.closest('button, input, a')) return;
+      startInlineRename(session, titleEl);
+    });
+  }
 
   const metaLine = element('div', '', 'session-meta');
   const sm = sourceMeta(session);
@@ -631,6 +683,24 @@ function sessionRow(session, showPath, selectable = false, relations = null) {
 
 function render() {
   syncAgentUI();
+  const currentInfo = agentStates[currentAgent];
+  if (currentInfo && !currentInfo.installed) {
+    installGuide.hidden = false;
+    status.hidden = true;
+    directories.hidden = true;
+    listSurface.hidden = true;
+    countEl.textContent = '';
+    const logo = createBrandLogo(currentAgent);
+    installGuideIcon.replaceChildren(...(logo ? [logo] : []));
+    installGuideTitle.textContent = `未检测到 ${currentInfo.name} CLI`;
+    installGuideDesc.textContent = `在终端运行以下命令安装 ${currentInfo.name}，安装完成后点击重新检测即可加载会话：`;
+    installGuideCmd.textContent = currentInfo.installCommand || '';
+    installDocsLink.hidden = !currentInfo.docsUrl;
+    if (currentInfo.docsUrl) installDocsLink.href = currentInfo.docsUrl;
+    return;
+  }
+  installGuide.hidden = true;
+
   const sessions = currentSessions();
   const query = search.value.trim().toLowerCase();
   const byFolder = view === 'directory';
@@ -688,8 +758,8 @@ function render() {
 
   if (directoryDialog.open) {
     const scoped = sessions.filter(session => session.cwd === scope);
-    byID('directory-count').textContent = scoped.length ? `${scoped.length} 个可复用会话` : '此目录暂无会话。';
-    directorySessions.replaceChildren(...scoped.map(session => sessionRow(session, false, false, relations)));
+    byID('directory-count').textContent = scoped.length ? `${scoped.length} 个可复用会话（双击可重命名）` : '此目录暂无会话。';
+    directorySessions.replaceChildren(...scoped.map(session => sessionRow(session, false, false, relations, true)));
   }
 
   const isLoadingCurrent = loadingCount > 0 && !hasData;
@@ -746,15 +816,82 @@ async function loadAgent(agent, isArchived = false, silent = false) {
 }
 
 async function refreshAll() {
-  const tasks = [
-    loadAgent('pi', false, currentAgent !== 'pi'),
-    loadAgent('agy', false, currentAgent !== 'agy'),
-    loadAgent('codex', false, currentAgent !== 'codex'),
-  ];
-  if (view === 'archived' && currentAgent === 'codex') {
+  const tasks = [];
+  for (const agent of enabledAgents) {
+    if (!isAgentInstalled(agent)) continue;
+    tasks.push(loadAgent(agent, false, currentAgent !== agent));
+  }
+  if (view === 'archived' && currentAgent === 'codex' && enabledAgents.includes('codex') && isAgentInstalled('codex')) {
     tasks.push(loadAgent('codex', true, false));
   }
   await Promise.all(tasks);
+}
+
+async function startInlineRename(session, titleEl) {
+  if (titleEl.dataset.editing === 'true') return;
+  titleEl.dataset.editing = 'true';
+  const original = session.title;
+  const input = element('input', '', 'rename-input');
+  input.type = 'text';
+  input.value = original;
+  input.maxLength = 200;
+  input.setAttribute('aria-label', '重命名会话');
+
+  let finished = false;
+  const restore = text => {
+    delete titleEl.dataset.editing;
+    titleEl.textContent = text;
+  };
+
+  const commit = async () => {
+    if (finished) return;
+    finished = true;
+    const nextTitle = input.value.trim();
+    if (!nextTitle || nextTitle === original) {
+      restore(original);
+      return;
+    }
+    input.disabled = true;
+    try {
+      const response = await fetch(`/api/sessions/${encodeURIComponent(session.id)}/rename?agent=${encodeURIComponent(currentAgent)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: nextTitle }),
+      });
+      if (!response.ok) throw new Error((await response.text()).trim() || '重命名失败');
+      const data = await response.json();
+      const savedTitle = data?.title || nextTitle;
+      session.title = savedTitle;
+      for (const bucket of [activeCache[currentAgent], archivedSessions]) {
+        if (!Array.isArray(bucket)) continue;
+        const hit = bucket.find(item => item.id === session.id);
+        if (hit) hit.title = savedTitle;
+      }
+      restore(savedTitle);
+      render();
+      showToast('已重命名会话');
+    } catch (error) {
+      restore(original);
+      showToast(error.message || '无法重命名会话', true);
+    }
+  };
+
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      commit();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      finished = true;
+      restore(original);
+    }
+  });
+  input.addEventListener('blur', () => { commit(); });
+
+  titleEl.replaceChildren(input);
+  input.focus();
+  input.select();
 }
 
 async function updateSession(session, action, label) {
@@ -836,7 +973,7 @@ async function runBulkAction(targets, action, label) {
 }
 
 function switchAgent(next) {
-  if (currentAgent === next || !agentConfig[next]) return;
+  if (currentAgent === next || !agentConfig[next] || !enabledAgents.includes(next)) return;
   currentAgent = next;
   selectedIds.clear();
   try { localStorage.setItem(KEYS.agent, next); } catch {}
@@ -844,7 +981,7 @@ function switchAgent(next) {
   actionStatus.textContent = '';
   syncAgentUI();
   render();
-  if (!activeCache[next]) loadAgent(next, false, false);
+  if (isAgentInstalled(next) && !activeCache[next]) loadAgent(next, false, false);
 }
 
 function switchView(next) {
@@ -1083,6 +1220,11 @@ launchDialog.addEventListener('close', () => {
   browsingDirectory = null;
 });
 
+directoryDialog.addEventListener('cancel', event => {
+  if (directoryDialog.querySelector('.rename-input')) {
+    event.preventDefault();
+  }
+});
 directoryDialog.addEventListener('close', () => {
   scope = null;
   directorySessions.replaceChildren();
@@ -1154,9 +1296,33 @@ document.addEventListener('keydown', event => {
   }
 });
 
+installCopyBtn.addEventListener('click', async () => {
+  const cmd = installGuideCmd.textContent.trim();
+  if (!cmd) return;
+  try {
+    await navigator.clipboard.writeText(cmd);
+    showToast('已复制安装命令');
+  } catch {
+    showToast('复制失败，请手动复制', true);
+  }
+});
+installRecheckBtn.addEventListener('click', async () => {
+  installRecheckBtn.disabled = true;
+  try {
+    await loadAppConfig();
+    if (isAgentInstalled(currentAgent)) {
+      await loadAgent(currentAgent, false, false);
+      showToast(`已检测到 ${activeAgent().name} CLI`);
+    } else {
+      showToast(`仍未检测到 ${activeAgent().name} CLI，请确认已加入 PATH`, true);
+    }
+  } finally {
+    installRecheckBtn.disabled = false;
+  }
+});
+
 applyAppearance();
 syncAgentUI();
 renderConfiguredControls();
 render();
-loadAppConfig();
-refreshAll();
+loadAppConfig().then(() => refreshAll());

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -31,9 +32,19 @@ type favoriteDir struct {
 }
 
 type appConfig struct {
+	EnabledAgents       []string             `json:"enabledAgents,omitempty"`
+	DefaultTerminal     string               `json:"defaultTerminal,omitempty"`
 	Launchers           []launcherConfig     `json:"launchers"`
 	ResumeCommands      resumeCommandsConfig `json:"resumeCommands"`
 	FavoriteDirectories []favoriteDir        `json:"favoriteDirectories"`
+}
+
+type agentStatus struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Installed      bool   `json:"installed"`
+	InstallCommand string `json:"installCommand"`
+	DocsURL        string `json:"docsUrl,omitempty"`
 }
 
 type publicLauncher struct {
@@ -45,12 +56,40 @@ type publicLauncher struct {
 }
 
 type publicConfig struct {
+	Agents              []agentStatus    `json:"agents"`
+	DefaultTerminal     string           `json:"defaultTerminal"`
 	Launchers           []publicLauncher `json:"launchers"`
 	FavoriteDirectories []favoriteDir    `json:"favoriteDirectories"`
 }
 
+var allSupportedAgents = []string{"codex", "agy", "pi"}
+
+var agentMetadata = map[string]struct {
+	Name           string
+	InstallCommand string
+	DocsURL        string
+}{
+	"codex": {
+		Name:           "Codex",
+		InstallCommand: "npm install -g @openai/codex",
+		DocsURL:        "https://github.com/openai/codex",
+	},
+	"agy": {
+		Name:           "Antigravity",
+		InstallCommand: "curl -fsSL https://antigravity.google/install.sh | sh",
+		DocsURL:        "https://antigravity.google/docs/getting-started",
+	},
+	"pi": {
+		Name:           "Pi",
+		InstallCommand: "npm install -g @earendil-works/pi-coding-agent",
+		DocsURL:        "https://www.npmjs.com/package/@earendil-works/pi-coding-agent",
+	},
+}
+
 func defaultAppConfig() appConfig {
 	return appConfig{
+		EnabledAgents:   append([]string(nil), allSupportedAgents...),
+		DefaultTerminal: "iterm2",
 		Launchers: []launcherConfig{
 			{ID: "codex", Label: "Codex", Sub: "codex", Brand: "codex", Command: "codex"},
 			{ID: "agy", Label: "Antigravity", Sub: "agy", Brand: "agy", Command: "agy"},
@@ -97,6 +136,24 @@ func loadAppConfig(explicitPath string) (appConfig, string, error) {
 		return cfg, "", fmt.Errorf("parse config %s: %w", path, err)
 	}
 
+	if t := strings.ToLower(strings.TrimSpace(userCfg.DefaultTerminal)); t == "iterm2" || t == "terminal" {
+		cfg.DefaultTerminal = t
+	}
+	if userCfg.EnabledAgents != nil {
+		enabled := make([]string, 0, len(userCfg.EnabledAgents))
+		seen := make(map[string]bool)
+		for _, a := range userCfg.EnabledAgents {
+			a = strings.ToLower(strings.TrimSpace(a))
+			if _, ok := agentMetadata[a]; ok && !seen[a] {
+				seen[a] = true
+				enabled = append(enabled, a)
+			}
+		}
+		if len(enabled) > 0 {
+			cfg.EnabledAgents = enabled
+		}
+	}
+
 	if len(userCfg.Launchers) > 0 {
 		valid := make([]launcherConfig, 0, len(userCfg.Launchers)+len(cfg.Launchers))
 		seen := make(map[string]bool)
@@ -106,6 +163,9 @@ func loadAppConfig(explicitPath string) (appConfig, string, error) {
 			l.Label = strings.TrimSpace(l.Label)
 			l.Command = strings.TrimSpace(l.Command)
 			if l.ID == "" || l.Command == "" || seen[l.ID] {
+				continue
+			}
+			if l.Brand != "" && !cfg.isAgentEnabled(l.Brand) {
 				continue
 			}
 			if l.Label == "" {
@@ -118,13 +178,22 @@ func loadAppConfig(explicitPath string) (appConfig, string, error) {
 			valid = append(valid, l)
 		}
 		for _, def := range cfg.Launchers {
+			if !cfg.isAgentEnabled(def.Brand) {
+				continue
+			}
 			if !configuredBrands[def.Brand] && !seen[def.ID] {
 				valid = append(valid, def)
 			}
 		}
-		if len(valid) > 0 {
-			cfg.Launchers = valid
+		cfg.Launchers = valid
+	} else {
+		filtered := make([]launcherConfig, 0, len(cfg.Launchers))
+		for _, def := range cfg.Launchers {
+			if cfg.isAgentEnabled(def.Brand) {
+				filtered = append(filtered, def)
+			}
 		}
+		cfg.Launchers = filtered
 	}
 
 	if cmd := strings.TrimSpace(userCfg.ResumeCommands.Codex); cmd != "" {
@@ -164,9 +233,40 @@ func loadAppConfig(explicitPath string) (appConfig, string, error) {
 	return cfg, path, nil
 }
 
-func (c appConfig) toPublic() publicConfig {
+func (c appConfig) isAgentEnabled(agent string) bool {
+	for _, a := range c.EnabledAgents {
+		if a == agent {
+			return true
+		}
+	}
+	return false
+}
+
+func (c appConfig) toPublic(binaries map[string]string) publicConfig {
+	agents := make([]agentStatus, 0, len(c.EnabledAgents))
+	installedMap := make(map[string]bool, len(c.EnabledAgents))
+	for _, id := range c.EnabledAgents {
+		meta := agentMetadata[id]
+		bin := binaries[id]
+		if bin == "" {
+			bin = id
+		}
+		_, err := exec.LookPath(bin)
+		installed := err == nil
+		installedMap[id] = installed
+		agents = append(agents, agentStatus{
+			ID:             id,
+			Name:           meta.Name,
+			Installed:      installed,
+			InstallCommand: meta.InstallCommand,
+			DocsURL:        meta.DocsURL,
+		})
+	}
 	launchers := make([]publicLauncher, 0, len(c.Launchers))
 	for _, l := range c.Launchers {
+		if l.Brand != "" && !installedMap[l.Brand] {
+			continue
+		}
 		launchers = append(launchers, publicLauncher{
 			ID: l.ID, Label: l.Label, Sub: l.Sub, Brand: l.Brand, Tag: l.Tag,
 		})
@@ -175,7 +275,12 @@ func (c appConfig) toPublic() publicConfig {
 	if favs == nil {
 		favs = []favoriteDir{}
 	}
-	return publicConfig{Launchers: launchers, FavoriteDirectories: favs}
+	return publicConfig{
+		Agents:              agents,
+		DefaultTerminal:     c.DefaultTerminal,
+		Launchers:           launchers,
+		FavoriteDirectories: favs,
+	}
 }
 
 func (c appConfig) findLauncher(id string) (launcherConfig, bool) {

@@ -24,6 +24,7 @@ func main() {
 	port := flag.Int("port", 8787, "local HTTP port (0 chooses a free port)")
 	binary := flag.String("codex", "codex", "path to the Codex CLI")
 	agyBinary := flag.String("agy", "agy", "path to the Antigravity CLI")
+	piBinary := flag.String("pi", "pi", "path to the Pi CLI")
 	configPath := flag.String("config", "", "path to optional JSON config file")
 	flag.Parse()
 
@@ -43,11 +44,16 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	cliBinaries := map[string]string{
+		"codex": *binary,
+		"agy":   *agyBinary,
+		"pi":    *piBinary,
+	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServer(http.FS(web)))
 	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if err := json.NewEncoder(w).Encode(cfg.toPublic()); err != nil {
+		if err := json.NewEncoder(w).Encode(cfg.toPublic(cliBinaries)); err != nil {
 			log.Printf("发送配置: %v", err)
 		}
 	})
@@ -70,17 +76,15 @@ func main() {
 		return r.Header.Get("Origin") == "http://"+listener.Addr().String()
 	}
 	parseAgent := func(w http.ResponseWriter, r *http.Request) (string, bool) {
-		switch agent := r.URL.Query().Get("agent"); agent {
-		case "", "codex":
-			return "codex", true
-		case "agy":
-			return "agy", true
-		case "pi":
-			return "pi", true
-		default:
-			http.Error(w, "不支持所选 Agent。", http.StatusBadRequest)
+		agent := r.URL.Query().Get("agent")
+		if agent == "" {
+			agent = cfg.EnabledAgents[0]
+		}
+		if !cfg.isAgentEnabled(agent) {
+			http.Error(w, "当前未启用所选 Agent。", http.StatusBadRequest)
 			return "", false
 		}
+		return agent, true
 	}
 	var sessionsMu sync.RWMutex
 	knownSessions := map[string]map[bool]map[string]session{
@@ -199,7 +203,7 @@ func main() {
 		terminal := r.URL.Query().Get("terminal")
 		switch terminal {
 		case "":
-			terminal = "iterm2"
+			terminal = cfg.DefaultTerminal
 		case "iterm2", "terminal":
 		default:
 			http.Error(w, "不支持所选终端。", http.StatusBadRequest)
@@ -363,6 +367,84 @@ func main() {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if err := json.NewEncoder(w).Encode(map[string]string{"cwd": cwd}); err != nil {
 			log.Printf("发送工作目录: %v", err)
+		}
+	})
+	mux.HandleFunc("POST /api/sessions/{id}/rename", func(w http.ResponseWriter, r *http.Request) {
+		if !sameOrigin(r) {
+			http.Error(w, "请从面板重命名会话。", http.StatusForbidden)
+			return
+		}
+		agent, ok := parseAgent(w, r)
+		if !ok {
+			return
+		}
+		var request struct {
+			Title string `json:"title"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&request); err != nil {
+			http.Error(w, "无法读取会话名称。", http.StatusBadRequest)
+			return
+		}
+		title := strings.TrimSpace(request.Title)
+		if title == "" {
+			http.Error(w, "会话名称不能为空。", http.StatusBadRequest)
+			return
+		}
+		if len([]rune(title)) > 200 {
+			title = string([]rune(title)[:200])
+		}
+		release, ok := reserveHistory(w, agent)
+		if !ok {
+			return
+		}
+		defer release()
+		id := r.PathValue("id")
+		sessionsMu.RLock()
+		activeSession, active := knownSessions[agent][false][id]
+		archivedSession, archived := knownSessions[agent][true][id]
+		sessionsMu.RUnlock()
+		if !active && !archived {
+			http.Error(w, "找不到会话，请刷新列表。", http.StatusNotFound)
+			return
+		}
+		targetSession := activeSession
+		if !active {
+			targetSession = archivedSession
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		var err error
+		switch agent {
+		case "agy":
+			err = renameAgySession(ctx, id, title)
+		case "pi":
+			err = renamePiSession(targetSession.Path, title)
+		default:
+			err = renameCodexSession(ctx, *binary, id, title)
+		}
+		if err != nil {
+			log.Printf("重命名 %s 会话: %v", agent, err)
+			var rpcErr *rpcError
+			if errors.As(err, &rpcErr) && rpcErr.Message != "" {
+				http.Error(w, rpcErr.Message, http.StatusBadGateway)
+				return
+			}
+			http.Error(w, "无法重命名会话，请重试。", http.StatusBadGateway)
+			return
+		}
+		sessionsMu.Lock()
+		if active {
+			activeSession.Title = title
+			knownSessions[agent][false][id] = activeSession
+		}
+		if archived {
+			archivedSession.Title = title
+			knownSessions[agent][true][id] = archivedSession
+		}
+		sessionsMu.Unlock()
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if err := json.NewEncoder(w).Encode(map[string]string{"title": title}); err != nil {
+			log.Printf("发送重命名结果: %v", err)
 		}
 	})
 	mux.HandleFunc("POST /api/sessions/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {

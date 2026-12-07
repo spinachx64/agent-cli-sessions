@@ -270,3 +270,62 @@ func deleteAgySession(ctx context.Context, binary, id string) error {
 	}
 	return nil
 }
+
+func renameAgySession(ctx context.Context, id, title string) error {
+	dir, err := agyDataDir()
+	if err != nil {
+		return err
+	}
+	if strings.ContainsAny(id, "/\\") || id == "" {
+		return fmt.Errorf("invalid conversation id")
+	}
+
+	// Update annotations/<id>.pbtxt
+	annDir := filepath.Join(dir, "annotations")
+	if err := os.MkdirAll(annDir, 0755); err != nil {
+		return err
+	}
+	annPath := filepath.Join(annDir, id+".pbtxt")
+	quotedTitle, err := json.Marshal(title)
+	if err != nil {
+		return err
+	}
+	titleLine := "title:" + string(quotedTitle)
+	var lines []string
+	replaced := false
+	if existing, err := os.ReadFile(annPath); err == nil {
+		for _, line := range strings.Split(strings.TrimRight(string(existing), "\n"), "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "title:") {
+				lines = append(lines, titleLine)
+				replaced = true
+			} else if line != "" {
+				lines = append(lines, line)
+			}
+		}
+	}
+	if !replaced {
+		lines = append([]string{titleLine}, lines...)
+	}
+	if err := os.WriteFile(annPath, []byte(strings.Join(lines, "\n")+"\n"), 0644); err != nil {
+		return fmt.Errorf("write antigravity annotation: %w", err)
+	}
+
+	// Update conversation_summaries.db
+	dbPath := filepath.Join(dir, "conversation_summaries.db")
+	if _, err := os.Stat(dbPath); err == nil {
+		escTitle := strings.ReplaceAll(title, "'", "''")
+		escID := strings.ReplaceAll(id, "'", "''")
+		stmt := fmt.Sprintf("UPDATE conversation_summaries SET title = '%s' WHERE conversation_id = '%s';", escTitle, escID)
+		var stderr bytes.Buffer
+		cmd := exec.CommandContext(ctx, "/usr/bin/sqlite3", "-cmd", ".timeout 5000", dbPath, stmt)
+		cmd.Stderr = &stderr
+		if err := cmd.Run(); err != nil {
+			msg := strings.TrimSpace(stderr.String())
+			if msg != "" {
+				return fmt.Errorf("update antigravity title: %w: %s", err, msg)
+			}
+			return fmt.Errorf("update antigravity title: %w", err)
+		}
+	}
+	return nil
+}

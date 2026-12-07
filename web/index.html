@@ -76,6 +76,23 @@
     </div>
 
     <p id="status" class="status-banner" role="status">正在读取会话…</p>
+    <section id="install-guide" class="install-guide" hidden>
+      <div class="install-guide-head">
+        <span id="install-guide-icon" class="install-guide-icon"></span>
+        <div>
+          <h2 id="install-guide-title"></h2>
+          <p id="install-guide-desc" class="install-guide-desc"></p>
+        </div>
+      </div>
+      <div class="install-cmd-box">
+        <code id="install-guide-cmd"></code>
+        <button id="install-copy-btn" class="primary-btn" type="button">复制命令</button>
+      </div>
+      <div class="install-guide-actions">
+        <button id="install-recheck-btn" class="ctl-btn" type="button">安装完成后重新检测</button>
+        <a id="install-docs-link" class="ctl-btn" href="#" target="_blank" rel="noopener noreferrer">查看官方文档</a>
+      </div>
+    </section>
     <p id="action-status" class="action-feedback" role="status"></p>
 
     <div id="directories" class="dir-grid"></div>

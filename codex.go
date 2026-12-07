@@ -149,6 +149,13 @@ func updateSession(ctx context.Context, binary, operation, id string) error {
 	})
 }
 
+func renameCodexSession(ctx context.Context, binary, id, name string) error {
+	return withCodex(ctx, binary, func(client *rpcClient) error {
+		var result json.RawMessage
+		return client.call("thread/name/set", map[string]string{"threadId": id, "name": name}, &result)
+	})
+}
+
 var allSourceKinds = []string{
 	"cli",
 	"vscode",

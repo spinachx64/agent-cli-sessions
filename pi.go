@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 func piSessionsDir() (string, error) {
@@ -164,6 +165,10 @@ func parsePiSessionHeader(path string, available map[string]bool) (session, bool
 		}
 	}
 
+	if tailName := readPiTailSessionName(file, info.Size()); tailName != "" {
+		name = tailName
+	}
+
 	title := name
 	if title == "" {
 		title = strings.Join(strings.Fields(firstUser), " ")
@@ -300,4 +305,74 @@ func deletePiSession(path string) error {
 		return fmt.Errorf("refusing to delete path outside pi sessions directory")
 	}
 	return os.Remove(absPath)
+}
+
+func readPiTailSessionName(file *os.File, size int64) string {
+	const tailWindow = 16 * 1024
+	offset := size - tailWindow
+	if offset < 0 {
+		offset = 0
+	}
+	if _, err := file.Seek(offset, io.SeekStart); err != nil {
+		return ""
+	}
+	data, err := io.ReadAll(file)
+	if err != nil {
+		return ""
+	}
+	var latest string
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || !strings.Contains(line, `"session_info"`) {
+			continue
+		}
+		var rec struct {
+			Type string `json:"type"`
+			Name string `json:"name"`
+		}
+		if json.Unmarshal([]byte(line), &rec) == nil && rec.Type == "session_info" {
+			if n := strings.TrimSpace(rec.Name); n != "" {
+				latest = n
+			}
+		}
+	}
+	return latest
+}
+
+func renamePiSession(path, title string) error {
+	if path == "" {
+		return fmt.Errorf("missing session file path")
+	}
+	root, err := piSessionsDir()
+	if err != nil {
+		return err
+	}
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return err
+	}
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(absRoot, absPath)
+	if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+		return fmt.Errorf("refusing to modify path outside pi sessions directory")
+	}
+	record := map[string]any{
+		"type":      "session_info",
+		"timestamp": time.Now().UTC().Format(time.RFC3339Nano),
+		"name":      title,
+	}
+	encoded, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	file, err := os.OpenFile(absPath, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	_, err = file.Write(append(encoded, '\n'))
+	return err
 }
