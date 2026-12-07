@@ -1,5 +1,5 @@
 {
-  "enabledAgents": ["codex", "agy", "pi"],
+  "enabledAgents": ["codex", "agy", "pi", "claude"],
   "defaultTerminal": "iterm2",
   "itermMode": "window",
   "launchers": [
@@ -23,13 +23,21 @@
       "sub": "pi",
       "brand": "pi",
       "command": "pi"
+    },
+    {
+      "id": "claude",
+      "label": "Claude Code",
+      "sub": "claude",
+      "brand": "claude",
+      "command": "claude"
     }
   ],
   "resumeCommands": {
     "codex": "codex",
     "codexByProvider": {},
     "agy": "agy",
-    "pi": "pi"
+    "pi": "pi",
+    "claude": "claude"
   },
   "favoriteDirectories": [
     {

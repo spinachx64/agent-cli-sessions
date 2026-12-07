@@ -25,6 +25,7 @@ type resumeCommandsConfig struct {
 	CodexByProvider map[string]string `json:"codexByProvider,omitempty"`
 	Agy             string            `json:"agy,omitempty"`
 	Pi              string            `json:"pi,omitempty"`
+	Claude          string            `json:"claude,omitempty"`
 }
 
 type favoriteDir struct {
@@ -74,7 +75,7 @@ type publicConfig struct {
 	FavoriteDirectories []favoriteDir        `json:"favoriteDirectories"`
 }
 
-var allSupportedAgents = []string{"codex", "agy", "pi"}
+var allSupportedAgents = []string{"codex", "agy", "pi", "claude"}
 
 var agentMetadata = map[string]struct {
 	Name           string
@@ -95,6 +96,11 @@ var agentMetadata = map[string]struct {
 		Name:           "Pi",
 		InstallCommand: "npm install -g @earendil-works/pi-coding-agent",
 		DocsURL:        "https://www.npmjs.com/package/@earendil-works/pi-coding-agent",
+	},
+	"claude": {
+		Name:           "Claude Code",
+		InstallCommand: "npm install -g @anthropic-ai/claude-code",
+		DocsURL:        "https://docs.anthropic.com/en/docs/claude-code",
 	},
 }
 
@@ -147,12 +153,14 @@ func defaultAppConfig() appConfig {
 			{ID: "codex", Label: "Codex", Sub: "codex", Brand: "codex", Command: "codex"},
 			{ID: "agy", Label: "Antigravity", Sub: "agy", Brand: "agy", Command: "agy"},
 			{ID: "pi", Label: "Pi", Sub: "pi", Brand: "pi", Command: "pi"},
+			{ID: "claude", Label: "Claude Code", Sub: "claude", Brand: "claude", Command: "claude"},
 		},
 		ResumeCommands: resumeCommandsConfig{
 			Codex:           "codex",
 			CodexByProvider: map[string]string{},
 			Agy:             "agy",
 			Pi:              "pi",
+			Claude:          "claude",
 		},
 		FavoriteDirectories: []favoriteDir{},
 	}
@@ -271,6 +279,9 @@ func loadAppConfig(explicitPath string) (appConfig, string, error) {
 	}
 	if cmd := strings.TrimSpace(userCfg.ResumeCommands.Pi); cmd != "" {
 		cfg.ResumeCommands.Pi = cmd
+	}
+	if cmd := strings.TrimSpace(userCfg.ResumeCommands.Claude); cmd != "" {
+		cfg.ResumeCommands.Claude = cmd
 	}
 
 	if userCfg.FavoriteDirectories != nil {

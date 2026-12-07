@@ -25,6 +25,7 @@ func main() {
 	binary := flag.String("codex", "codex", "path to the Codex CLI")
 	agyBinary := flag.String("agy", "agy", "path to the Antigravity CLI")
 	piBinary := flag.String("pi", "pi", "path to the Pi CLI")
+	claudeBinary := flag.String("claude", "claude", "path to the Claude Code CLI")
 	configPath := flag.String("config", "", "path to optional JSON config file")
 	flag.Parse()
 
@@ -45,9 +46,10 @@ func main() {
 		log.Fatal(err)
 	}
 	cliBinaries := map[string]string{
-		"codex": *binary,
-		"agy":   *agyBinary,
-		"pi":    *piBinary,
+		"codex":  *binary,
+		"agy":    *agyBinary,
+		"pi":     *piBinary,
+		"claude": *claudeBinary,
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServer(http.FS(web)))
@@ -58,9 +60,10 @@ func main() {
 		}
 	})
 	historyOperations := map[string]chan struct{}{
-		"codex": make(chan struct{}, 1),
-		"agy":   make(chan struct{}, 1),
-		"pi":    make(chan struct{}, 1),
+		"codex":  make(chan struct{}, 1),
+		"agy":    make(chan struct{}, 1),
+		"pi":     make(chan struct{}, 1),
+		"claude": make(chan struct{}, 1),
 	}
 	reserveHistory := func(w http.ResponseWriter, agent string) (func(), bool) {
 		ch := historyOperations[agent]
@@ -88,9 +91,10 @@ func main() {
 	}
 	var sessionsMu sync.RWMutex
 	knownSessions := map[string]map[bool]map[string]session{
-		"codex": {false: {}, true: {}},
-		"agy":   {false: {}, true: {}},
-		"pi":    {false: {}, true: {}},
+		"codex":  {false: {}, true: {}},
+		"agy":    {false: {}, true: {}},
+		"pi":     {false: {}, true: {}},
+		"claude": {false: {}, true: {}},
 	}
 	mux.HandleFunc("GET /api/sessions", func(w http.ResponseWriter, r *http.Request) {
 		agent, ok := parseAgent(w, r)
@@ -122,6 +126,12 @@ func main() {
 			} else {
 				sessions, err = listPiSessions(ctx)
 			}
+		case "claude":
+			if archived {
+				sessions = []session{}
+			} else {
+				sessions, err = listClaudeSessions(ctx)
+			}
 		default:
 			sessions, err = listSessions(ctx, *binary, archived)
 		}
@@ -132,6 +142,8 @@ func main() {
 				http.Error(w, "无法读取 Antigravity 会话。请确认本地数据目录可读，并查看启动面板的终端。", http.StatusBadGateway)
 			case "pi":
 				http.Error(w, "无法读取 Pi 会话。请确认 ~/.pi/agent/sessions 目录可读，并查看启动面板的终端。", http.StatusBadGateway)
+			case "claude":
+				http.Error(w, "无法读取 Claude Code 会话。请确认 ~/.claude/projects 目录可读，并查看启动面板的终端。", http.StatusBadGateway)
 			default:
 				http.Error(w, "无法读取 Codex 会话。请确认 Codex CLI 可用，并查看启动面板的终端。", http.StatusBadGateway)
 			}
@@ -178,6 +190,8 @@ func main() {
 			messages, err = previewAgySession(ctx, id)
 		case "pi":
 			messages, err = previewPiSession(ctx, targetSession.Path)
+		case "claude":
+			messages, err = previewClaudeSession(ctx, targetSession.Path)
 		default:
 			messages, err = previewSession(ctx, *binary, id)
 		}
@@ -240,6 +254,8 @@ func main() {
 			err = openAgyTerminal(ctx, cfg.ResumeCommands.Agy, session, terminal, itermMode, cwdOverride)
 		case "pi":
 			err = openPiTerminal(ctx, cfg.ResumeCommands.Pi, session, terminal, itermMode, cwdOverride)
+		case "claude":
+			err = openClaudeTerminal(ctx, cfg.ResumeCommands.Claude, session, terminal, itermMode, cwdOverride)
 		default:
 			err = openTerminal(ctx, cfg.codexResumeCommand(session.Provider), session, terminal, itermMode, cwdOverride)
 		}
@@ -444,6 +460,8 @@ func main() {
 			err = renameAgySession(ctx, id, title)
 		case "pi":
 			err = renamePiSession(targetSession.Path, title)
+		case "claude":
+			err = renameClaudeSession(targetSession.Path, id, title)
 		default:
 			err = renameCodexSession(ctx, *binary, id, title)
 		}
@@ -486,7 +504,7 @@ func main() {
 			http.NotFound(w, r)
 			return
 		}
-		if (agent == "agy" || agent == "pi") && action != "delete" {
+		if agent != "codex" && action != "delete" {
 			http.Error(w, "当前 Agent 暂不支持归档操作。", http.StatusBadRequest)
 			return
 		}
@@ -516,6 +534,8 @@ func main() {
 			err = deleteAgySession(ctx, *agyBinary, id)
 		case "pi":
 			err = deletePiSession(targetSession.Path)
+		case "claude":
+			err = deleteClaudeSession(targetSession.Path)
 		default:
 			err = updateSession(ctx, *binary, "thread/"+action, id)
 		}

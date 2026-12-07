@@ -4,10 +4,12 @@ const agentAll = byID('agent-all');
 const agentCodex = byID('agent-codex');
 const agentAgy = byID('agent-agy');
 const agentPi = byID('agent-pi');
+const agentClaude = byID('agent-claude');
 const badgeAll = byID('badge-all');
 const badgeCodex = byID('badge-codex');
 const badgeAgy = byID('badge-agy');
 const badgePi = byID('badge-pi');
+const badgeClaude = byID('badge-claude');
 const search = byID('search');
 const terminal = byID('terminal');
 const itermModeSection = byID('iterm-mode-section');
@@ -79,21 +81,24 @@ const agentConfig = {
   codex: { name: 'Codex', supportsArchive: true },
   agy: { name: 'Antigravity', supportsArchive: false },
   pi: { name: 'Pi', supportsArchive: false },
+  claude: { name: 'Claude Code', supportsArchive: false },
 };
 
 let homeDir = '';
-let enabledAgents = ['codex', 'agy', 'pi'];
+let enabledAgents = ['codex', 'agy', 'pi', 'claude'];
 let agentStates = {
   codex: { id: 'codex', name: 'Codex', installed: true, installCommand: 'npm install -g @openai/codex', docsUrl: '' },
   agy: { id: 'agy', name: 'Antigravity', installed: true, installCommand: 'curl -fsSL https://antigravity.google/install.sh | sh', docsUrl: '' },
   pi: { id: 'pi', name: 'Pi', installed: true, installCommand: 'npm install -g @earendil-works/pi-coding-agent', docsUrl: '' },
+  claude: { id: 'claude', name: 'Claude Code', installed: true, installCommand: 'npm install -g @anthropic-ai/claude-code', docsUrl: '' },
 };
 let launchers = [
   { id: 'codex', label: 'Codex', sub: 'codex', brand: 'codex', tag: '' },
   { id: 'agy', label: 'Antigravity', sub: 'agy', brand: 'agy', tag: '' },
   { id: 'pi', label: 'Pi', sub: 'pi', brand: 'pi', tag: '' },
+  { id: 'claude', label: 'Claude Code', sub: 'claude', brand: 'claude', tag: '' },
 ];
-let resumeCommands = { codex: 'codex', codexByProvider: {}, agy: 'agy', pi: 'pi' };
+let resumeCommands = { codex: 'codex', codexByProvider: {}, agy: 'agy', pi: 'pi', claude: 'claude' };
 let favoriteDirectories = [];
 
 const dates = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
@@ -129,7 +134,7 @@ try {
 } catch {}
 
 // 按 agent 缓存活跃会话列表，切 tab 秒开；归档仅 codex 按需拉取
-const activeCache = { codex: null, agy: null, pi: null };
+const activeCache = { codex: null, agy: null, pi: null, claude: null };
 let archivedSessions = [];
 let archivedLoaded = false;
 
@@ -220,7 +225,12 @@ function syncAgentUI() {
     badgeAll.textContent = anyLoaded ? String(total) : '—';
   }
 
-  const tabMap = { codex: [agentCodex, badgeCodex], agy: [agentAgy, badgeAgy], pi: [agentPi, badgePi] };
+  const tabMap = {
+    codex: [agentCodex, badgeCodex],
+    agy: [agentAgy, badgeAgy],
+    pi: [agentPi, badgePi],
+    claude: [agentClaude, badgeClaude],
+  };
   for (const [id, [btn, badge]] of Object.entries(tabMap)) {
     const enabled = enabledAgents.includes(id);
     btn.hidden = !enabled;
@@ -278,6 +288,7 @@ function resumeCommandName(session) {
   }
   if (ag === 'agy') return resumeCommands.agy || 'agy';
   if (ag === 'pi') return resumeCommands.pi || 'pi';
+  if (ag === 'claude') return resumeCommands.claude || 'claude';
   return ag;
 }
 
@@ -312,6 +323,13 @@ function showToast(message, isError = false) {
 function sourceMeta(session) {
   const source = session.source || 'unknown';
   const originator = session.originator || '';
+  if (source === 'claude') {
+    return {
+      icon: 'source-cli-icon',
+      label: 'Claude CLI',
+      title: originator ? `来源：Claude Code（${originator}）` : '来源：Claude Code CLI',
+    };
+  }
   if (source === 'pi') {
     return {
       icon: 'source-cli-icon',
@@ -391,6 +409,8 @@ function createBrandLogo(brand) {
     img.src = '/brands/antigravity.svg';
   } else if (brand === 'pi') {
     img.src = '/brands/pi.svg';
+  } else if (brand === 'claude') {
+    img.src = '/brands/claude.svg';
   } else {
     return null;
   }
@@ -483,6 +503,7 @@ async function loadAppConfig() {
         codexByProvider: data.resumeCommands.codexByProvider || {},
         agy: data.resumeCommands.agy || 'agy',
         pi: data.resumeCommands.pi || 'pi',
+        claude: data.resumeCommands.claude || 'claude',
       };
     }
     if (Array.isArray(data?.favoriteDirectories)) {
@@ -1508,6 +1529,7 @@ agentAll.addEventListener('click', () => switchAgent('all'));
 agentCodex.addEventListener('click', () => switchAgent('codex'));
 agentAgy.addEventListener('click', () => switchAgent('agy'));
 agentPi.addEventListener('click', () => switchAgent('pi'));
+agentClaude.addEventListener('click', () => switchAgent('claude'));
 byDirectory.addEventListener('click', () => switchView('directory'));
 recent.addEventListener('click', () => switchView('recent'));
 archived.addEventListener('click', () => switchView('archived'));

@@ -112,6 +112,18 @@ func openPiTerminal(ctx context.Context, command string, session session, termin
 	return launchInTerminal(ctx, terminal, itermMode, cwd, fullCommand, "", true)
 }
 
+func openClaudeTerminal(ctx context.Context, command string, session session, terminal, itermMode, cwdOverride string) error {
+	cwd := session.CWD
+	if cwdOverride != "" {
+		cwd = cwdOverride
+	}
+	if strings.TrimSpace(command) == "" {
+		command = "claude"
+	}
+	fullCommand := buildCommandWithArgs(command, []string{"--resume", session.ID}, terminal)
+	return launchInTerminal(ctx, terminal, itermMode, cwd, fullCommand, "", true)
+}
+
 func openDirectoryTerminal(ctx context.Context, terminal, itermMode, cwd string) error {
 	if runtime.GOOS == "windows" {
 		return launchWindowsTerminal(ctx, terminal, cwd, "")
