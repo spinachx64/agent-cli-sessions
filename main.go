@@ -35,6 +35,7 @@ func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
 	daemonMode := flag.Bool("d", false, "run server in the background")
 	daemonLong := flag.Bool("daemon", false, "run server in the background")
+	openMode := flag.Bool("open", false, "open running panel in browser (starts in background if not running)")
 	stopMode := flag.Bool("stop", false, "stop the background server")
 	statusMode := flag.Bool("status", false, "show background server status")
 	flag.Parse()
@@ -51,6 +52,12 @@ func main() {
 	}
 	if *statusMode {
 		if err := printDaemonStatus(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if *openMode && os.Getenv(daemonEnvKey) != "1" {
+		if err := openOrStartDaemon(); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -607,12 +614,10 @@ func main() {
 			mux.ServeHTTP(w, r)
 		}),
 	}
-	if os.Getenv(daemonEnvKey) == "1" {
-		if err := writeDaemonState(listener.Addr().String()); err != nil {
-			log.Printf("写入 PID 文件失败: %v", err)
-		}
-		defer removeDaemonStateIfSelf()
+	if err := writeDaemonState(listener.Addr().String()); err != nil {
+		log.Printf("写入 PID 文件失败: %v", err)
 	}
+	defer removeDaemonStateIfSelf()
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)

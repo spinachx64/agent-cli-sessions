@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -84,7 +85,8 @@ func filterDaemonFlags(args []string) []string {
 	out := make([]string, 0, len(args))
 	for _, arg := range args {
 		switch arg {
-		case "-d", "--d", "-daemon", "--daemon", "-d=true", "--d=true", "-daemon=true", "--daemon=true":
+		case "-d", "--d", "-daemon", "--daemon", "-d=true", "--d=true", "-daemon=true", "--daemon=true",
+			"-open", "--open", "-open=true", "--open=true":
 			continue
 		default:
 			out = append(out, arg)
@@ -93,13 +95,48 @@ func filterDaemonFlags(args []string) []string {
 	return out
 }
 
+func runningDaemonState() (daemonState, bool) {
+	st, pidFile, err := readDaemonState()
+	if err != nil {
+		return daemonState{}, false
+	}
+	if st.PID > 0 && processAlive(st.PID) && strings.TrimSpace(st.Addr) != "" {
+		return st, true
+	}
+	_ = os.Remove(pidFile)
+	return daemonState{}, false
+}
+
+func openBrowserURL(targetURL string) error {
+	switch runtime.GOOS {
+	case "darwin":
+		return exec.Command("/usr/bin/open", targetURL).Start()
+	case "windows":
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", targetURL).Start()
+	default:
+		return exec.Command("xdg-open", targetURL).Start()
+	}
+}
+
+func openOrStartDaemon() error {
+	if st, ok := runningDaemonState(); ok {
+		url := "http://" + st.Addr
+		fmt.Printf("正在打开已运行的 Agent CLI Sessions (PID %d): %s\n", st.PID, url)
+		return openBrowserURL(url)
+	}
+	if err := startDaemon(); err != nil {
+		return err
+	}
+	if st, ok := runningDaemonState(); ok {
+		return openBrowserURL("http://" + st.Addr)
+	}
+	return nil
+}
+
 func startDaemon() error {
-	if st, pidFile, err := readDaemonState(); err == nil {
-		if st.PID > 0 && processAlive(st.PID) {
-			fmt.Printf("Agent CLI Sessions 已在后台运行 (PID %d)\n访问地址: http://%s\n", st.PID, st.Addr)
-			return nil
-		}
-		_ = os.Remove(pidFile)
+	if st, ok := runningDaemonState(); ok {
+		fmt.Printf("Agent CLI Sessions 已在后台运行 (PID %d)\n访问地址: http://%s\n", st.PID, st.Addr)
+		return nil
 	}
 
 	exe, err := os.Executable()

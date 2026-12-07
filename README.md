@@ -56,13 +56,15 @@ agent-cli-sessions
 后台守护模式运行与维护：
 
 ```sh
+agent-cli-sessions -open     # 在浏览器打开面板（若未启动则自动后台启动）
 agent-cli-sessions -d        # 后台启动（等同 -daemon）
-agent-cli-sessions -status   # 查看后台运行状态、地址与日志路径
+agent-cli-sessions -status   # 查看运行状态、访问地址与日志路径
 agent-cli-sessions -stop     # 停止后台服务
 ```
 
 在浏览器打开终端打印的地址（默认 `http://127.0.0.1:8787`）。常用参数：
 
+- `-open`：直接用默认浏览器打开当前运行中的地址（忘记端口时直接运行即可；未运行时自动后台启动）
 - `-d` / `-daemon`：后台运行，日志写入配置目录的 `server.log`
 - `-stop`：停止后台运行的服务
 - `-status`：查看后台服务运行状态
