@@ -20,6 +20,8 @@ import (
 //go:embed web/*
 var assets embed.FS
 
+var version = "dev"
+
 func main() {
 	port := flag.Int("port", 8787, "local HTTP port (0 chooses a free port)")
 	binary := flag.String("codex", "codex", "path to the Codex CLI")
@@ -27,7 +29,13 @@ func main() {
 	piBinary := flag.String("pi", "pi", "path to the Pi CLI")
 	claudeBinary := flag.String("claude", "claude", "path to the Claude Code CLI")
 	configPath := flag.String("config", "", "path to optional JSON config file")
+	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Printf("agent-cli-sessions %s\n", version)
+		return
+	}
 
 	cfg, loadedConfigPath, err := loadAppConfig(*configPath)
 	if err != nil {
@@ -574,6 +582,6 @@ func main() {
 			mux.ServeHTTP(w, r)
 		}),
 	}
-	fmt.Printf("Codex 会话面板  http://%s\n", listener.Addr())
+	fmt.Printf("Agent CLI Sessions %s  http://%s\n", version, listener.Addr())
 	log.Fatal(server.Serve(listener))
 }

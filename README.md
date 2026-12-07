@@ -4,12 +4,36 @@ Go 实现的本地 Agent CLI 会话面板，支持 **Codex**、**Antigravity (`a
 
 默认以工作目录卡片组织会话，点击卡片可查看并继续该目录的会话，或在同一目录直接切换其他 Agent 启动新会话。同时支持「时间倒序」与「已归档」列表视图、多选批量归档/删除、全文搜索（`⌘K` / `/`）与多套浅色/深色配色方案。
 
-## 启动
+## 安装
 
-需要 Go 1.22+。在本目录执行：
+### 一键脚本（macOS / Windows，自动下载最新 Release）
+
+**macOS**：
 
 ```sh
-go run .
+curl -fsSL https://raw.githubusercontent.com/spinachx64/agent-cli-sessions/main/install.sh | sh
+```
+
+**Windows (PowerShell)**：
+
+```powershell
+irm https://raw.githubusercontent.com/spinachx64/agent-cli-sessions/main/install.ps1 | iex
+```
+
+### 使用 Go 安装
+
+```sh
+go install github.com/spinachx64/agent-cli-sessions@latest
+```
+
+也可以直接从 [GitHub Releases](https://github.com/spinachx64/agent-cli-sessions/releases) 下载对应平台的预编译压缩包，或在源码目录运行 `go run .`。
+
+## 启动
+
+安装完成后直接运行：
+
+```sh
+agent-cli-sessions
 ```
 
 打开终端打印的地址，默认为 `http://127.0.0.1:8787`。常用启动参数：
@@ -17,7 +41,10 @@ go run .
 - `-port 0`：自动选择空闲端口
 - `-codex /path/to/codex`：指定 Codex CLI 路径（用于读取会话列表与预览）
 - `-agy /path/to/agy`：指定 Antigravity CLI 路径（用于删除会话）
+- `-pi /path/to/pi`：指定 Pi CLI 路径
+- `-claude /path/to/claude`：指定 Claude Code CLI 路径
 - `-config /path/to/config.json`：指定自定义配置文件路径
+- `-version`：打印当前版本号
 
 ## 自定义配置（可选）
 
