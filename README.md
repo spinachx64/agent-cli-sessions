@@ -36,7 +36,9 @@ go run .
   - `agy` / `pi`：Antigravity 与 Pi 恢复会话时使用的命令或 alias。
 - `favoriteDirectories`：「新目录启动」弹窗中的常用目录快捷标签。
 
-## 说明
+## 平台兼容与说明
 
-- macOS 上可在右上角设置侧边栏中切换 iTerm2 或系统默认终端，以及配色方案与明暗模式。
-- Web 服务仅监听 IPv4 回环地址 `127.0.0.1`。前端静态资源通过 `embed` 打包进单个可执行文件，可用 `go build .` 直接构建。
+- **macOS**：支持 iTerm2 与系统默认终端（Terminal.app），支持原生文件夹选择器与 Finder 打开。
+- **Windows**：支持 Windows Terminal（`wt`，默认优先）、PowerShell 与命令提示符（CMD），支持原生文件夹选择器与资源管理器打开。配置文件可放在 `./config.json` 或 `%APPDATA%\agent-cli-sessions\config.json`（若使用 Antigravity 会话读取，需确保 `sqlite3` 在 PATH 中，可通过 `winget install SQLite.SQLite` 安装）。
+- 可在右上角设置侧边栏中切换默认终端、配色方案与明暗模式。
+- Web 服务仅监听 IPv4 回环地址 `127.0.0.1`。前端静态资源通过 `embed` 打包进单个可执行文件，可用 `go build .` 构建当前平台程序，或通过 `GOOS=windows GOARCH=amd64 go build -o agent-cli-sessions.exe .` 交叉编译 Windows 版本。

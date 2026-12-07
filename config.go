@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -55,11 +56,18 @@ type publicLauncher struct {
 	Tag   string `json:"tag,omitempty"`
 }
 
+type terminalOption struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
 type publicConfig struct {
-	Agents              []agentStatus    `json:"agents"`
-	DefaultTerminal     string           `json:"defaultTerminal"`
-	Launchers           []publicLauncher `json:"launchers"`
-	FavoriteDirectories []favoriteDir    `json:"favoriteDirectories"`
+	Platform            string             `json:"platform"`
+	Agents              []agentStatus      `json:"agents"`
+	Terminals           []terminalOption   `json:"terminals"`
+	DefaultTerminal     string             `json:"defaultTerminal"`
+	Launchers           []publicLauncher   `json:"launchers"`
+	FavoriteDirectories []favoriteDir      `json:"favoriteDirectories"`
 }
 
 var allSupportedAgents = []string{"codex", "agy", "pi"}
@@ -86,10 +94,46 @@ var agentMetadata = map[string]struct {
 	},
 }
 
+func supportedTerminals() []terminalOption {
+	if runtime.GOOS == "windows" {
+		return []terminalOption{
+			{ID: "wt", Label: "Windows Terminal"},
+			{ID: "powershell", Label: "PowerShell"},
+			{ID: "cmd", Label: "命令提示符 (CMD)"},
+		}
+	}
+	return []terminalOption{
+		{ID: "iterm2", Label: "iTerm2"},
+		{ID: "terminal", Label: "系统默认终端"},
+	}
+}
+
+func isValidTerminal(id string) bool {
+	for _, t := range supportedTerminals() {
+		if t.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func platformDefaultTerminal() string {
+	if runtime.GOOS == "windows" {
+		if _, err := exec.LookPath("wt.exe"); err == nil {
+			return "wt"
+		}
+		if _, err := exec.LookPath("wt"); err == nil {
+			return "wt"
+		}
+		return "powershell"
+	}
+	return "iterm2"
+}
+
 func defaultAppConfig() appConfig {
 	return appConfig{
 		EnabledAgents:   append([]string(nil), allSupportedAgents...),
-		DefaultTerminal: "iterm2",
+		DefaultTerminal: platformDefaultTerminal(),
 		Launchers: []launcherConfig{
 			{ID: "codex", Label: "Codex", Sub: "codex", Brand: "codex", Command: "codex"},
 			{ID: "agy", Label: "Antigravity", Sub: "agy", Brand: "agy", Command: "agy"},
@@ -110,6 +154,9 @@ func loadAppConfig(explicitPath string) (appConfig, string, error) {
 	path := strings.TrimSpace(explicitPath)
 	if path == "" {
 		candidates := []string{"config.json"}
+		if userCfgDir, err := os.UserConfigDir(); err == nil {
+			candidates = append(candidates, filepath.Join(userCfgDir, "agent-cli-sessions", "config.json"))
+		}
 		if home, err := os.UserHomeDir(); err == nil {
 			candidates = append(candidates, filepath.Join(home, ".config", "agent-cli-sessions", "config.json"))
 		}
@@ -136,7 +183,7 @@ func loadAppConfig(explicitPath string) (appConfig, string, error) {
 		return cfg, "", fmt.Errorf("parse config %s: %w", path, err)
 	}
 
-	if t := strings.ToLower(strings.TrimSpace(userCfg.DefaultTerminal)); t == "iterm2" || t == "terminal" {
+	if t := strings.ToLower(strings.TrimSpace(userCfg.DefaultTerminal)); isValidTerminal(t) {
 		cfg.DefaultTerminal = t
 	}
 	if userCfg.EnabledAgents != nil {
@@ -276,7 +323,9 @@ func (c appConfig) toPublic(binaries map[string]string) publicConfig {
 		favs = []favoriteDir{}
 	}
 	return publicConfig{
+		Platform:            runtime.GOOS,
 		Agents:              agents,
+		Terminals:           supportedTerminals(),
 		DefaultTerminal:     c.DefaultTerminal,
 		Launchers:           launchers,
 		FavoriteDirectories: favs,

@@ -201,11 +201,10 @@ func main() {
 			return
 		}
 		terminal := r.URL.Query().Get("terminal")
-		switch terminal {
-		case "":
+		if terminal == "" {
 			terminal = cfg.DefaultTerminal
-		case "iterm2", "terminal":
-		default:
+		}
+		if !isValidTerminal(terminal) {
 			http.Error(w, "不支持所选终端。", http.StatusBadRequest)
 			return
 		}
@@ -266,7 +265,7 @@ func main() {
 			http.Error(w, "不支持所选 Agent。", http.StatusBadRequest)
 			return
 		}
-		if request.Terminal != "iterm2" && request.Terminal != "terminal" {
+		if !isValidTerminal(request.Terminal) {
 			http.Error(w, "不支持所选终端。", http.StatusBadRequest)
 			return
 		}
@@ -300,7 +299,7 @@ func main() {
 			http.Error(w, "无法读取终端启动参数。", http.StatusBadRequest)
 			return
 		}
-		if request.Terminal != "iterm2" && request.Terminal != "terminal" {
+		if !isValidTerminal(request.Terminal) {
 			http.Error(w, "不支持所选终端。", http.StatusBadRequest)
 			return
 		}

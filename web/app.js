@@ -95,12 +95,11 @@ let currentAgent = 'codex';
 let currentPalette = 'orange';
 let currentTheme = 'system';
 let launchHistory = [];
-let hasSavedTerminal = false;
+let savedTerminal = '';
 try {
-  const savedTerm = localStorage.getItem(KEYS.terminal);
-  if (savedTerm === 'terminal' || savedTerm === 'iterm2') {
-    terminal.value = savedTerm;
-    hasSavedTerminal = true;
+  savedTerminal = localStorage.getItem(KEYS.terminal) || '';
+  if (savedTerminal === 'terminal' || savedTerminal === 'iterm2') {
+    terminal.value = savedTerminal;
   }
   const savedAgent = localStorage.getItem(KEYS.agent);
   if (savedAgent && agentConfig[savedAgent]) currentAgent = savedAgent;
@@ -201,7 +200,7 @@ function directoryName(path) {
 }
 
 function terminalName() {
-  return terminal.selectedOptions[0].textContent.trim();
+  return terminal.selectedOptions[0]?.textContent?.trim() || terminal.value || '终端';
 }
 
 function formatRelativeTime(unixSec) {
@@ -354,8 +353,20 @@ async function loadAppConfig() {
     const response = await fetch('/api/config', { cache: 'no-store' });
     if (!response.ok) return;
     const data = await response.json();
-    if (!hasSavedTerminal && (data?.defaultTerminal === 'iterm2' || data?.defaultTerminal === 'terminal')) {
-      terminal.value = data.defaultTerminal;
+    if (data?.platform === 'windows') {
+      const kbd = document.querySelector('.search-kbd');
+      if (kbd) kbd.textContent = 'Ctrl+K';
+    }
+    if (Array.isArray(data?.terminals) && data.terminals.length > 0) {
+      terminal.replaceChildren(...data.terminals.map(t => new Option(t.label, t.id)));
+      const validIds = new Set(data.terminals.map(t => t.id));
+      if (savedTerminal && validIds.has(savedTerminal)) {
+        terminal.value = savedTerminal;
+      } else if (data.defaultTerminal && validIds.has(data.defaultTerminal)) {
+        terminal.value = data.defaultTerminal;
+      } else {
+        terminal.value = data.terminals[0].id;
+      }
     }
     if (Array.isArray(data?.agents) && data.agents.length > 0) {
       enabledAgents = data.agents.map(a => a.id);

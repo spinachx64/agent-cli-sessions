@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -146,9 +147,15 @@ func parseAgyWorkspaceCWD(raw string) string {
 		if err != nil || parsed.Scheme != "file" {
 			continue
 		}
-		if parsed.Path != "" {
-			return filepath.Clean(parsed.Path)
+		p := parsed.Path
+		if p == "" {
+			continue
 		}
+		// On Windows, file:///C:/Users/... parses to "/C:/Users/..."
+		if runtime.GOOS == "windows" && len(p) >= 3 && p[0] == '/' && p[2] == ':' {
+			p = p[1:]
+		}
+		return filepath.Clean(filepath.FromSlash(p))
 	}
 	return ""
 }
@@ -235,10 +242,26 @@ func cleanAgyUserContent(content string) string {
 	return strings.TrimSpace(content)
 }
 
+func findSQLiteBinary() (string, error) {
+	if path, err := exec.LookPath("sqlite3"); err == nil {
+		return path, nil
+	}
+	if runtime.GOOS == "darwin" {
+		if _, err := os.Stat("/usr/bin/sqlite3"); err == nil {
+			return "/usr/bin/sqlite3", nil
+		}
+	}
+	return "", fmt.Errorf("未找到 sqlite3 命令（Windows 可执行 winget install SQLite.SQLite 安装）")
+}
+
 func queryAgySQLiteJSON(ctx context.Context, dbPath, query string) ([]byte, error) {
+	sqliteBin, err := findSQLiteBinary()
+	if err != nil {
+		return nil, err
+	}
 	run := func(args ...string) ([]byte, error) {
 		var stdout, stderr bytes.Buffer
-		cmd := exec.CommandContext(ctx, "/usr/bin/sqlite3", args...)
+		cmd := exec.CommandContext(ctx, sqliteBin, args...)
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
 		if err := cmd.Run(); err != nil {
@@ -255,7 +278,11 @@ func queryAgySQLiteJSON(ctx context.Context, dbPath, query string) ([]byte, erro
 	if err == nil {
 		return output, nil
 	}
-	immutableURI := (&url.URL{Scheme: "file", Path: dbPath, RawQuery: "mode=ro&immutable=1"}).String()
+	uriPath := filepath.ToSlash(dbPath)
+	if runtime.GOOS == "windows" && !strings.HasPrefix(uriPath, "/") {
+		uriPath = "/" + uriPath
+	}
+	immutableURI := (&url.URL{Scheme: "file", Path: uriPath, RawQuery: "mode=ro&immutable=1"}).String()
 	if fallback, fbErr := run("-json", immutableURI, query); fbErr == nil {
 		return fallback, nil
 	}
@@ -313,11 +340,15 @@ func renameAgySession(ctx context.Context, id, title string) error {
 	// Update conversation_summaries.db
 	dbPath := filepath.Join(dir, "conversation_summaries.db")
 	if _, err := os.Stat(dbPath); err == nil {
+		sqliteBin, err := findSQLiteBinary()
+		if err != nil {
+			return err
+		}
 		escTitle := strings.ReplaceAll(title, "'", "''")
 		escID := strings.ReplaceAll(id, "'", "''")
 		stmt := fmt.Sprintf("UPDATE conversation_summaries SET title = '%s' WHERE conversation_id = '%s';", escTitle, escID)
 		var stderr bytes.Buffer
-		cmd := exec.CommandContext(ctx, "/usr/bin/sqlite3", "-cmd", ".timeout 5000", dbPath, stmt)
+		cmd := exec.CommandContext(ctx, sqliteBin, "-cmd", ".timeout 5000", dbPath, stmt)
 		cmd.Stderr = &stderr
 		if err := cmd.Run(); err != nil {
 			msg := strings.TrimSpace(stderr.String())

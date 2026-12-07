@@ -27,11 +27,7 @@ func openTerminal(ctx context.Context, command string, session session, terminal
 	if strings.TrimSpace(command) == "" {
 		command = "codex"
 	}
-	args := []string{"resume", "-C", cwd, "--", session.ID}
-	for i, arg := range args {
-		args[i] = shellQuote(arg)
-	}
-	fullCommand := command + " " + strings.Join(args, " ")
+	fullCommand := buildCommandWithArgs(command, []string{"resume", "-C", cwd, "--", session.ID}, terminal)
 	return launchInTerminal(ctx, terminal, cwd, fullCommand, "", true)
 }
 
@@ -43,7 +39,7 @@ func openAgyTerminal(ctx context.Context, command string, session session, termi
 	if strings.TrimSpace(command) == "" {
 		command = "agy"
 	}
-	fullCommand := command + " --resume " + shellQuote(session.ID)
+	fullCommand := buildCommandWithArgs(command, []string{"--resume", session.ID}, terminal)
 	return launchInTerminal(ctx, terminal, cwd, fullCommand, "", true)
 }
 
@@ -59,11 +55,14 @@ func openPiTerminal(ctx context.Context, command string, session session, termin
 	if target == "" {
 		target = session.ID
 	}
-	fullCommand := command + " --session " + shellQuote(target)
+	fullCommand := buildCommandWithArgs(command, []string{"--session", target}, terminal)
 	return launchInTerminal(ctx, terminal, cwd, fullCommand, "", true)
 }
 
 func openDirectoryTerminal(ctx context.Context, terminal, cwd string) error {
+	if runtime.GOOS == "windows" {
+		return launchWindowsTerminal(ctx, terminal, cwd, "")
+	}
 	shell := os.Getenv("SHELL")
 	if !filepath.IsAbs(shell) {
 		shell = "/bin/zsh"
@@ -72,12 +71,15 @@ func openDirectoryTerminal(ctx context.Context, terminal, cwd string) error {
 }
 
 func launchInTerminal(ctx context.Context, terminal, cwd, command, setup string, interactiveZsh bool) error {
-	if runtime.GOOS != "darwin" {
-		return fmt.Errorf("terminal launch requires macOS")
-	}
 	info, err := os.Stat(cwd)
 	if !filepath.IsAbs(cwd) || err != nil || !info.IsDir() {
 		return fmt.Errorf("working directory is unavailable")
+	}
+	if runtime.GOOS == "windows" {
+		return launchWindowsTerminal(ctx, terminal, cwd, command)
+	}
+	if runtime.GOOS != "darwin" {
+		return fmt.Errorf("terminal launch is not supported on %s", runtime.GOOS)
 	}
 	var script strings.Builder
 	script.WriteString("#!/bin/sh\n")
@@ -93,7 +95,7 @@ func launchInTerminal(ctx context.Context, terminal, cwd, command, setup string,
 		}
 		script.WriteString("  exec /bin/zsh -il \"$0\" --agent-shell\nfi\n")
 	} else if hasPath {
-		// The npm Codex launcher needs the panel's Node path in a GUI terminal.
+		// The npm launcher needs the panel's Node path in a GUI terminal.
 		fmt.Fprintf(&script, "export PATH=%s\n", shellQuote(pathEnv))
 	}
 	script.WriteString("/bin/rm -f \"$0\"\n")
@@ -143,6 +145,93 @@ func launchInTerminal(ctx context.Context, terminal, cwd, command, setup string,
 	return nil
 }
 
+func findPowerShell() string {
+	if p, err := exec.LookPath("pwsh.exe"); err == nil {
+		return p
+	}
+	if p, err := exec.LookPath("pwsh"); err == nil {
+		return p
+	}
+	return "powershell.exe"
+}
+
+func launchWindowsTerminal(ctx context.Context, terminal, cwd, command string) error {
+	ps := findPowerShell()
+	switch terminal {
+	case "wt":
+		wtBin, err := exec.LookPath("wt.exe")
+		if err != nil {
+			wtBin, err = exec.LookPath("wt")
+		}
+		if err != nil {
+			// Fall back to PowerShell if Windows Terminal is not installed.
+			return launchWindowsTerminal(ctx, "powershell", cwd, command)
+		}
+		args := []string{"-d", cwd}
+		if command != "" {
+			args = append(args, ps, "-NoExit", "-Command", command)
+		} else {
+			args = append(args, ps, "-NoExit")
+		}
+		cmd := exec.CommandContext(ctx, wtBin, args...)
+		cmd.Dir = cwd
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		return nil
+	case "cmd":
+		var cmdLine string
+		if command != "" {
+			cmdLine = fmt.Sprintf("cd /d %s && %s", cmdQuote(cwd), command)
+		} else {
+			cmdLine = fmt.Sprintf("cd /d %s", cmdQuote(cwd))
+		}
+		cmd := exec.CommandContext(ctx, "cmd.exe", "/c", "start", "", "cmd.exe", "/K", cmdLine)
+		cmd.Dir = cwd
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(output)))
+		}
+		return nil
+	default: // powershell
+		psCmd := fmt.Sprintf("Set-Location -LiteralPath %s", psQuote(cwd))
+		if command != "" {
+			psCmd += "; " + command
+		}
+		cmd := exec.CommandContext(ctx, "cmd.exe", "/c", "start", "", ps, "-NoExit", "-Command", psCmd)
+		cmd.Dir = cwd
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(output)))
+		}
+		return nil
+	}
+}
+
+func buildCommandWithArgs(command string, args []string, terminal string) string {
+	quoted := make([]string, len(args))
+	for i, arg := range args {
+		if runtime.GOOS == "windows" {
+			if terminal == "cmd" {
+				quoted[i] = cmdQuote(arg)
+			} else {
+				quoted[i] = psQuote(arg)
+			}
+		} else {
+			quoted[i] = shellQuote(arg)
+		}
+	}
+	return command + " " + strings.Join(quoted, " ")
+}
+
 func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
+}
+
+func psQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
+}
+
+func cmdQuote(value string) string {
+	return `"` + strings.ReplaceAll(value, `"`, `""`) + `"`
 }
