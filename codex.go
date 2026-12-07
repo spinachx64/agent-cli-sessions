@@ -27,6 +27,7 @@ type session struct {
 	Running    bool   `json:"running,omitempty"`
 	Archived   bool   `json:"archived,omitempty"`
 	Available  bool   `json:"available"`
+	Path       string `json:"-"`
 }
 
 type thread struct {

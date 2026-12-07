@@ -1,94 +1,145 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-palette="orange">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Codex 会话</title>
+  <title>Agent Sessions</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
   <header class="toolbar">
     <div class="brand-group">
-      <h1><span class="mark" aria-hidden="true">&gt;_</span> <span id="page-title">Codex 会话</span></h1>
+      <h1 class="brand">
+        <span class="mark" aria-hidden="true">&gt;_</span>
+        <span id="page-title">Agent Sessions</span>
+      </h1>
       <div class="agent-switch" role="group" aria-label="切换 Agent">
         <button id="agent-codex" type="button" aria-pressed="true">
-          <picture class="switch-logo">
-            <source media="(prefers-color-scheme: dark)" srcset="/brands/codex-dark.png">
-            <img src="/brands/codex-light.png" alt="">
-          </picture>
+          <img class="brand-logo codex-logo" src="/brands/codex-light.png" alt="">
           <span>Codex</span>
+          <span id="badge-codex" class="badge-num">—</span>
         </button>
         <button id="agent-agy" type="button" aria-pressed="false">
-          <img class="switch-logo" src="/brands/antigravity.svg" alt="">
+          <img class="brand-logo" src="/brands/antigravity.svg" alt="">
           <span>Antigravity</span>
+          <span id="badge-agy" class="badge-num">—</span>
+        </button>
+        <button id="agent-pi" type="button" aria-pressed="false">
+          <img class="brand-logo" src="/brands/pi.svg" alt="">
+          <span>Pi</span>
+          <span id="badge-pi" class="badge-num">—</span>
         </button>
       </div>
     </div>
+
     <div class="actions">
-      <input id="search" type="search" placeholder="搜索会话、路径或分支" aria-label="搜索会话、路径或分支">
-      <button id="refresh" type="button">刷新</button>
-      <label class="terminal-setting" for="terminal">
-        <span>终端</span>
-        <select id="terminal">
-          <option value="iterm2">iTerm2</option>
-          <option value="terminal">系统默认终端</option>
-        </select>
-      </label>
+      <div class="search-box">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle>
+          <path d="m20 20-3.5-3.5"></path>
+        </svg>
+        <input id="search" type="search" placeholder="搜索目录、会话、分支或来源…" aria-label="搜索目录、会话、分支或来源">
+        <span class="search-kbd" aria-hidden="true">⌘K</span>
+      </div>
+      <button id="refresh" class="ctl-btn icon-only" type="button" title="刷新会话列表" aria-label="刷新会话列表">
+        <svg class="refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"></path>
+          <path d="M21 3v5h-5"></path>
+        </svg>
+      </button>
+      <button id="settings-btn" class="ctl-btn icon-only" type="button" title="设置" aria-label="设置" aria-controls="settings-drawer" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path>
+        </svg>
+      </button>
     </div>
   </header>
-  <div class="layout">
-    <nav aria-label="会话导航">
-      <div class="view-switch" role="group" aria-label="查看方式">
+
+  <main class="layout">
+    <div class="subbar">
+      <div class="view-tabs" role="group" aria-label="查看方式">
         <button id="by-directory" type="button" aria-pressed="true">按目录</button>
         <button id="recent" type="button" aria-pressed="false">时间倒序</button>
         <button id="archived" type="button" aria-pressed="false">已归档</button>
       </div>
-    </nav>
-    <main>
-      <header class="heading">
-        <h2 id="heading">工作目录</h2>
-        <div class="heading-actions">
-          <span id="count" aria-live="polite"></span>
-          <button id="new-directory" class="primary-button" type="button" aria-haspopup="dialog">新目录启动</button>
-        </div>
-      </header>
-      <p id="status" role="status">正在读取 Codex 会话…</p>
-      <p id="action-status" class="open-status" role="status"></p>
-      <div id="directories"></div>
-      <ul id="sessions" aria-label="会话列表"></ul>
-    </main>
-  </div>
-  <dialog id="directory-dialog" aria-labelledby="directory-title" aria-describedby="directory-path">
-    <header class="dialog-heading">
-      <div>
-        <h2 id="directory-title"></h2>
-        <code id="directory-path"></code>
+      <div class="subbar-right">
+        <span id="count" class="count-text" aria-live="polite"></span>
+        <button id="new-directory" class="primary-btn" type="button" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14"></path>
+          </svg>
+          <span>新目录启动</span>
+        </button>
       </div>
-      <div class="dialog-controls">
-        <div id="agent-launchers" role="group" aria-label="启动工具">
-          <button id="directory-terminal" class="icon-button open-button" type="button" title="在此目录打开终端" aria-label="在此目录打开终端"></button>
-          <details id="codex-launchers">
-            <summary class="icon-button agent-button" title="选择 Codex 入口" aria-label="选择 Codex 入口">
-              <picture class="agent-logo">
-                <source media="(prefers-color-scheme: dark)" srcset="/brands/codex-dark.png">
-                <img src="/brands/codex-light.png" alt="">
-              </picture>
-            </summary>
-            <div class="agent-options">
-              <button type="button" data-agent="codex1">codex1</button>
-              <button type="button" data-agent="codex7">codex7</button>
-            </div>
-          </details>
-          <button class="icon-button agent-button" type="button" data-agent="pi" title="启动 Pi（pi）" aria-label="启动 pi">
-            <img class="agent-logo pi-logo" src="/brands/pi.svg" alt="">
-          </button>
-          <button class="icon-button agent-button" type="button" data-agent="agy1" title="启动 Antigravity（agy1）" aria-label="启动 agy1">
-            <img class="agent-logo" src="/brands/antigravity.svg" alt="">
-          </button>
+    </div>
+
+    <p id="status" class="status-banner" role="status">正在读取会话…</p>
+    <p id="action-status" class="action-feedback" role="status"></p>
+
+    <div id="directories" class="dir-grid"></div>
+    <div id="list-surface" class="list-surface" hidden>
+      <ul id="sessions" aria-label="会话列表"></ul>
+    </div>
+  </main>
+
+  <!-- 目录会话管理弹窗 -->
+  <dialog id="directory-dialog" aria-labelledby="directory-title" aria-describedby="directory-path">
+    <header class="modal-head">
+      <div class="modal-head-top">
+        <div class="modal-title-wrap">
+          <h2 id="directory-title"></h2>
+          <code id="directory-path" class="modal-path"></code>
         </div>
         <form method="dialog">
-          <button class="icon-button dialog-close" type="submit" autofocus title="关闭" aria-label="关闭">
+          <button class="ctl-btn icon-only dialog-close" type="submit" autofocus title="关闭" aria-label="关闭">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18"></path>
+            </svg>
+          </button>
+        </form>
+      </div>
+      <div id="agent-launchers" class="launch-strip" role="group" aria-label="在此目录启动新会话">
+        <span class="launch-strip-label">在此启动：</span>
+        <button id="directory-terminal" class="launch-chip" type="button" title="在此目录打开终端">
+          <span aria-hidden="true">&gt;_</span>
+          <span>终端</span>
+        </button>
+        <button class="launch-chip" type="button" data-agent="codex1" title="启动 codex1（openai）">
+          <img class="codex-logo" src="/brands/codex-light.png" alt="">
+          <span>codex1</span>
+          <span class="chip-sub">openai</span>
+        </button>
+        <button class="launch-chip" type="button" data-agent="codex7" title="启动 codex7（company）">
+          <img class="codex-logo" src="/brands/codex-light.png" alt="">
+          <span>codex7</span>
+          <span class="chip-sub">company</span>
+        </button>
+        <button class="launch-chip" type="button" data-agent="agy1" title="启动 Antigravity（agy1）">
+          <img src="/brands/antigravity.svg" alt="">
+          <span>agy1</span>
+        </button>
+        <button class="launch-chip" type="button" data-agent="pi" title="启动 Pi（pi）">
+          <img src="/brands/pi.svg" alt="">
+          <span>pi</span>
+        </button>
+      </div>
+    </header>
+    <div class="modal-body">
+      <p id="directory-count" class="modal-count" aria-live="polite"></p>
+      <p id="directory-action-status" class="action-feedback" role="status"></p>
+      <ul id="directory-sessions" aria-label="目录会话列表"></ul>
+    </div>
+  </dialog>
+
+  <!-- 新目录启动弹窗 -->
+  <dialog id="launch-dialog" class="narrow" aria-labelledby="launch-title">
+    <header class="modal-head">
+      <div class="modal-head-top">
+        <h2 id="launch-title">新目录启动</h2>
+        <form method="dialog">
+          <button id="launch-close" class="ctl-btn icon-only" type="submit" title="关闭" aria-label="关闭">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
               <path d="m6 6 12 12M18 6 6 18"></path>
             </svg>
@@ -96,123 +147,168 @@
         </form>
       </div>
     </header>
-    <div class="dialog-body">
-      <p id="directory-count" aria-live="polite"></p>
-      <p id="directory-action-status" class="open-status" role="status"></p>
-      <ul id="directory-sessions" aria-label="目录会话列表"></ul>
-    </div>
-  </dialog>
-  <dialog id="launch-dialog" aria-labelledby="launch-title">
-    <header class="dialog-heading">
-      <h2 id="launch-title">新目录启动</h2>
-      <form method="dialog">
-        <button id="launch-close" class="icon-button" type="submit" title="关闭" aria-label="关闭">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-            <path d="m6 6 12 12M18 6 6 18"></path>
-          </svg>
-        </button>
-      </form>
-    </header>
     <div id="launch-form" class="launch-form">
-      <div>
-        <label for="launch-path">工作目录</label>
-        <div class="launch-path-row">
+      <div class="form-field">
+        <label class="form-label" for="launch-path">工作目录</label>
+        <div class="path-input-row">
           <input id="launch-path" type="text" placeholder="粘贴完整路径或输入 ~/…" spellcheck="false" autocomplete="off" autofocus>
-          <button id="launch-browse" type="button">浏览…</button>
+          <button id="launch-browse" class="ctl-btn" type="button">浏览…</button>
+        </div>
+        <div class="dir-tags">
+          <span class="dir-tags-label">常用：</span>
+          <div id="launch-favorites" class="dir-tags-list" role="group" aria-label="常用目录"></div>
+        </div>
+        <div id="launch-recent" class="dir-tags" hidden>
+          <span class="dir-tags-label">最近：</span>
+          <div id="launch-recent-items" class="dir-tags-list" role="group" aria-label="最近使用"></div>
         </div>
       </div>
-      <div class="launch-directory-group">
-        <span id="launch-favorites-label">常用目录</span>
-        <div id="launch-favorites" class="launch-directory-choices" role="group" aria-labelledby="launch-favorites-label"></div>
-      </div>
-      <div id="launch-recent" class="launch-directory-group" hidden>
-        <span id="launch-recent-label">最近使用</span>
-        <div id="launch-recent-items" class="launch-directory-choices" role="group" aria-labelledby="launch-recent-label"></div>
-      </div>
-      <fieldset class="launch-agents">
-        <legend>启动方式</legend>
-        <div id="launch-agent-choices">
-          <button id="launch-directory-terminal" class="icon-button open-button" type="button" title="在此目录打开终端" aria-label="在此目录打开终端" disabled></button>
-          <details id="launch-codex">
-            <summary class="launch-agent">
-              <picture class="agent-logo">
-                <source media="(prefers-color-scheme: dark)" srcset="/brands/codex-dark.png">
-                <img src="/brands/codex-light.png" alt="">
-              </picture>
-              <span>Codex</span>
-            </summary>
-            <div class="agent-options">
-              <button type="button" data-choose-agent="codex1">codex1</button>
-              <button type="button" data-choose-agent="codex7">codex7</button>
-            </div>
-          </details>
-          <button class="launch-agent" type="button" data-choose-agent="pi">
-            <img class="agent-logo pi-logo" src="/brands/pi.svg" alt=""> Pi
+
+      <div class="form-field">
+        <span class="form-label">选择 Agent / 模型配置启动</span>
+        <div class="agent-grid">
+          <button class="agent-tile" type="button" data-choose-agent="codex1">
+            <img class="codex-logo" src="/brands/codex-light.png" alt="">
+            <div><strong>Codex · codex1</strong><span>openai (p_on)</span></div>
           </button>
-          <button class="launch-agent" type="button" data-choose-agent="agy1">
-            <img class="agent-logo" src="/brands/antigravity.svg" alt=""> Antigravity
+          <button class="agent-tile" type="button" data-choose-agent="codex7">
+            <img class="codex-logo" src="/brands/codex-light.png" alt="">
+            <div><strong>Codex · codex7</strong><span>company profile</span></div>
+          </button>
+          <button class="agent-tile" type="button" data-choose-agent="agy1">
+            <img src="/brands/antigravity.svg" alt="">
+            <div><strong>Antigravity · agy1</strong><span>跳过权限确认</span></div>
+          </button>
+          <button class="agent-tile" type="button" data-choose-agent="pi">
+            <img src="/brands/pi.svg" alt="">
+            <div><strong>Pi · pi</strong><span>默认启动</span></div>
           </button>
         </div>
-      </fieldset>
-      <p id="launch-status" class="open-status" role="status"></p>
+      </div>
+
+      <button id="launch-directory-terminal" class="ctl-btn full-width" type="button" disabled>
+        &gt;_ 仅在此目录打开终端
+      </button>
+      <p id="launch-status" class="action-feedback" role="status"></p>
     </div>
   </dialog>
+
+  <!-- 删除二次确认弹窗 -->
+  <dialog id="confirm-dialog" class="compact" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+    <header class="modal-head">
+      <div class="modal-head-top">
+        <h2 id="confirm-title">确认删除会话</h2>
+        <form method="dialog">
+          <button class="ctl-btn icon-only" type="submit" title="关闭" aria-label="关闭">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18"></path>
+            </svg>
+          </button>
+        </form>
+      </div>
+    </header>
+    <div class="confirm-body">
+      <p id="confirm-message" class="confirm-message"></p>
+      <div class="confirm-actions">
+        <button id="confirm-cancel" class="ctl-btn" type="button">取消</button>
+        <button id="confirm-ok" class="danger-btn" type="button">永久删除</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 右侧设置抽屉 -->
+  <div id="settings-backdrop" class="drawer-backdrop" hidden></div>
+  <aside id="settings-drawer" class="settings-drawer" aria-label="设置" aria-hidden="true">
+    <header class="drawer-head">
+      <h2>设置</h2>
+      <button id="settings-close" class="ctl-btn icon-only" type="button" title="关闭设置" aria-label="关闭设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+          <path d="m6 6 12 12M18 6 6 18"></path>
+        </svg>
+      </button>
+    </header>
+    <div class="drawer-body">
+      <section class="drawer-section">
+        <label class="drawer-label" for="terminal">默认终端</label>
+        <p class="drawer-desc">恢复会话和启动新 Agent 时打开的终端应用</p>
+        <select id="terminal" class="ctl-select drawer-select" aria-label="选择终端">
+          <option value="iterm2">iTerm2</option>
+          <option value="terminal">系统默认终端</option>
+        </select>
+      </section>
+
+      <section class="drawer-section">
+        <span class="drawer-label">配色方案</span>
+        <div id="palette-options" class="palette-list" role="group" aria-label="配色方案">
+          <button type="button" class="theme-opt" data-palette="orange" aria-pressed="true"><span class="swatch swatch-orange"></span>活力暖橙</button>
+          <button type="button" class="theme-opt" data-palette="indigo" aria-pressed="false"><span class="swatch swatch-indigo"></span>极简靛蓝</button>
+          <button type="button" class="theme-opt" data-palette="ocean" aria-pressed="false"><span class="swatch swatch-ocean"></span>冰川海蓝</button>
+        </div>
+      </section>
+
+      <section class="drawer-section">
+        <span class="drawer-label">明暗模式</span>
+        <div id="theme-options" class="theme-mode-row" role="group" aria-label="明暗模式">
+          <button type="button" class="theme-mode-btn" data-theme="system" aria-pressed="true">自动</button>
+          <button type="button" class="theme-mode-btn" data-theme="light" aria-pressed="false">浅色</button>
+          <button type="button" class="theme-mode-btn" data-theme="dark" aria-pressed="false">深色</button>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <div id="toast-region" class="toast-region" aria-live="polite"></div>
+
+  <!-- 图标模板 -->
   <template id="folder-icon">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
       <path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"></path>
     </svg>
   </template>
   <template id="branch-icon">
-    <svg class="metadata-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" role="img" aria-label="Git 分支">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
       <circle cx="6" cy="5" r="2"></circle>
       <circle cx="6" cy="19" r="2"></circle>
       <circle cx="18" cy="7" r="2"></circle>
       <path d="M6 7v10M18 9c0 7-12 2-12 8"></path>
     </svg>
   </template>
-  <template id="provider-icon">
-    <svg class="metadata-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" role="img" aria-label="供应商">
-      <rect x="3" y="4" width="18" height="6" rx="2"></rect>
-      <rect x="3" y="14" width="18" height="6" rx="2"></rect>
-      <path d="M7 7h.01M7 17h.01"></path>
-    </svg>
-  </template>
   <template id="source-cli-icon">
-    <svg class="metadata-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <rect x="3" y="4" width="18" height="16" rx="2"></rect>
       <path d="m7 9 3 3-3 3m6 0h4"></path>
     </svg>
   </template>
   <template id="source-desktop-icon">
-    <svg class="metadata-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <rect x="3" y="4" width="18" height="12" rx="2"></rect>
       <path d="M8 20h8M12 16v4"></path>
     </svg>
   </template>
   <template id="source-ide-icon">
-    <svg class="metadata-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="m8 8-4 4 4 4m8-8 4 4-4 4m-5 2 2-12"></path>
     </svg>
   </template>
   <template id="source-exec-icon">
-    <svg class="metadata-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M13 2 4 14h7l-1 8 9-12h-7Z"></path>
     </svg>
   </template>
   <template id="source-subagent-icon">
-    <svg class="metadata-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <rect x="4" y="8" width="16" height="12" rx="3"></rect>
       <path d="M12 4v4M9 14h.01M15 14h.01"></path>
     </svg>
   </template>
   <template id="source-other-icon">
-    <svg class="metadata-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <circle cx="12" cy="12" r="9"></circle>
       <path d="M12 16h.01M12 8v4"></path>
     </svg>
   </template>
   <template id="terminal-icon">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <rect x="3" y="4" width="18" height="16" rx="2"></rect>
       <path d="m7 9 3 3-3 3m6 0h4"></path>
     </svg>

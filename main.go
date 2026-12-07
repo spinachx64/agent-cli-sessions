@@ -22,6 +22,7 @@ func main() {
 	port := flag.Int("port", 8787, "local HTTP port (0 chooses a free port)")
 	binary := flag.String("codex", "codex", "path to the Codex CLI")
 	agyBinary := flag.String("agy", "agy", "path to the Antigravity CLI")
+	piBinary := flag.String("pi", "pi", "path to the Pi CLI")
 	flag.Parse()
 
 	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(*port)))
@@ -37,6 +38,7 @@ func main() {
 	historyOperations := map[string]chan struct{}{
 		"codex": make(chan struct{}, 1),
 		"agy":   make(chan struct{}, 1),
+		"pi":    make(chan struct{}, 1),
 	}
 	reserveHistory := func(w http.ResponseWriter, agent string) (func(), bool) {
 		ch := historyOperations[agent]
@@ -57,6 +59,8 @@ func main() {
 			return "codex", true
 		case "agy":
 			return "agy", true
+		case "pi":
+			return "pi", true
 		default:
 			http.Error(w, "不支持所选 Agent。", http.StatusBadRequest)
 			return "", false
@@ -66,6 +70,7 @@ func main() {
 	knownSessions := map[string]map[bool]map[string]session{
 		"codex": {false: {}, true: {}},
 		"agy":   {false: {}, true: {}},
+		"pi":    {false: {}, true: {}},
 	}
 	mux.HandleFunc("GET /api/sessions", func(w http.ResponseWriter, r *http.Request) {
 		agent, ok := parseAgent(w, r)
@@ -84,20 +89,30 @@ func main() {
 			sessions []session
 			err      error
 		)
-		if agent == "agy" {
+		switch agent {
+		case "agy":
 			if archived {
 				sessions = []session{}
 			} else {
 				sessions, err = listAgySessions(ctx)
 			}
-		} else {
+		case "pi":
+			if archived {
+				sessions = []session{}
+			} else {
+				sessions, err = listPiSessions(ctx)
+			}
+		default:
 			sessions, err = listSessions(ctx, *binary, archived)
 		}
 		if err != nil {
 			log.Printf("读取 %s 会话: %v", agent, err)
-			if agent == "agy" {
+			switch agent {
+			case "agy":
 				http.Error(w, "无法读取 Antigravity 会话。请确认本地数据目录可读，并查看启动面板的终端。", http.StatusBadGateway)
-			} else {
+			case "pi":
+				http.Error(w, "无法读取 Pi 会话。请确认 ~/.pi/agent/sessions 目录可读，并查看启动面板的终端。", http.StatusBadGateway)
+			default:
 				http.Error(w, "无法读取 Codex 会话。请确认 Codex CLI 可用，并查看启动面板的终端。", http.StatusBadGateway)
 			}
 			return
@@ -121,12 +136,16 @@ func main() {
 		}
 		id := r.PathValue("id")
 		sessionsMu.RLock()
-		_, active := knownSessions[agent][false][id]
-		_, archived := knownSessions[agent][true][id]
+		activeSession, active := knownSessions[agent][false][id]
+		archivedSession, archived := knownSessions[agent][true][id]
 		sessionsMu.RUnlock()
 		if !active && !archived {
 			http.Error(w, "找不到会话，请刷新列表。", http.StatusNotFound)
 			return
+		}
+		targetSession := activeSession
+		if !active {
+			targetSession = archivedSession
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 		defer cancel()
@@ -134,9 +153,12 @@ func main() {
 			messages []previewMessage
 			err      error
 		)
-		if agent == "agy" {
+		switch agent {
+		case "agy":
 			messages, err = previewAgySession(ctx, id)
-		} else {
+		case "pi":
+			messages, err = previewPiSession(ctx, targetSession.Path)
+		default:
 			messages, err = previewSession(ctx, *binary, id)
 		}
 		if err != nil {
@@ -191,9 +213,12 @@ func main() {
 		ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 		defer cancel()
 		var err error
-		if agent == "agy" {
+		switch agent {
+		case "agy":
 			err = openAgyTerminal(ctx, *agyBinary, session, terminal, cwdOverride)
-		} else {
+		case "pi":
+			err = openPiTerminal(ctx, *piBinary, session, terminal, cwdOverride)
+		default:
 			err = openTerminal(ctx, *binary, session, terminal, profileOverride, cwdOverride)
 		}
 		if err != nil {
@@ -345,8 +370,8 @@ func main() {
 			http.NotFound(w, r)
 			return
 		}
-		if agent == "agy" && action != "delete" {
-			http.Error(w, "Antigravity 会话暂不支持归档操作。", http.StatusBadRequest)
+		if (agent == "agy" || agent == "pi") && action != "delete" {
+			http.Error(w, "当前 Agent 暂不支持归档操作。", http.StatusBadRequest)
 			return
 		}
 		release, ok := reserveHistory(w, agent)
@@ -356,19 +381,26 @@ func main() {
 		defer release()
 		id := r.PathValue("id")
 		sessionsMu.RLock()
-		_, active := knownSessions[agent][false][id]
-		_, archived := knownSessions[agent][true][id]
+		activeSession, active := knownSessions[agent][false][id]
+		archivedSession, archived := knownSessions[agent][true][id]
 		sessionsMu.RUnlock()
 		if (action == "archive" && !active) || (action == "unarchive" && !archived) || (!active && !archived) {
 			http.Error(w, "会话状态已变化，请刷新列表。", http.StatusConflict)
 			return
 		}
+		targetSession := activeSession
+		if !active {
+			targetSession = archivedSession
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 		defer cancel()
 		var err error
-		if agent == "agy" {
+		switch agent {
+		case "agy":
 			err = deleteAgySession(ctx, *agyBinary, id)
-		} else {
+		case "pi":
+			err = deletePiSession(targetSession.Path)
+		default:
 			err = updateSession(ctx, *binary, "thread/"+action, id)
 		}
 		if err != nil {

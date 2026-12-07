@@ -78,6 +78,30 @@ func openAgyTerminal(ctx context.Context, binary string, session session, termin
 	return launchInTerminal(ctx, terminal, cwd, strings.Join(args, " "), setup, true)
 }
 
+func openPiTerminal(ctx context.Context, binary string, session session, terminal, cwdOverride string) error {
+	piBin, err := exec.LookPath(binary)
+	if err != nil {
+		return err
+	}
+	piBin, err = filepath.Abs(piBin)
+	if err != nil {
+		return err
+	}
+	cwd := session.CWD
+	if cwdOverride != "" {
+		cwd = cwdOverride
+	}
+	target := session.Path
+	if target == "" {
+		target = session.ID
+	}
+	args := []string{piBin, "--session", target}
+	for i, arg := range args {
+		args[i] = shellQuote(arg)
+	}
+	return launchInTerminal(ctx, terminal, cwd, strings.Join(args, " "), "", true)
+}
+
 func openDirectoryTerminal(ctx context.Context, terminal, cwd string) error {
 	shell := os.Getenv("SHELL")
 	if !filepath.IsAbs(shell) {
