@@ -37,6 +37,7 @@ type appConfig struct {
 	EnabledAgents       []string             `json:"enabledAgents,omitempty"`
 	DefaultTerminal     string               `json:"defaultTerminal,omitempty"`
 	ITermMode           string               `json:"itermMode,omitempty"`
+	MaxPinned           int                  `json:"maxPinned,omitempty"`
 	Launchers           []launcherConfig     `json:"launchers"`
 	ResumeCommands      resumeCommandsConfig `json:"resumeCommands"`
 	FavoriteDirectories []favoriteDir        `json:"favoriteDirectories"`
@@ -70,6 +71,7 @@ type publicConfig struct {
 	Terminals           []terminalOption     `json:"terminals"`
 	DefaultTerminal     string               `json:"defaultTerminal"`
 	ITermMode           string               `json:"itermMode"`
+	MaxPinned           int                  `json:"maxPinned"`
 	Launchers           []publicLauncher     `json:"launchers"`
 	ResumeCommands      resumeCommandsConfig `json:"resumeCommands"`
 	FavoriteDirectories []favoriteDir        `json:"favoriteDirectories"`
@@ -149,6 +151,7 @@ func defaultAppConfig() appConfig {
 		EnabledAgents:   append([]string(nil), allSupportedAgents...),
 		DefaultTerminal: platformDefaultTerminal(),
 		ITermMode:       "window",
+		MaxPinned:       8,
 		Launchers: []launcherConfig{
 			{ID: "codex", Label: "Codex", Sub: "codex", Brand: "codex", Command: "codex"},
 			{ID: "agy", Label: "Antigravity", Sub: "agy", Brand: "agy", Command: "agy"},
@@ -205,6 +208,9 @@ func loadAppConfig(explicitPath string) (appConfig, string, error) {
 	}
 	if m := strings.ToLower(strings.TrimSpace(userCfg.ITermMode)); isValidITermMode(m) {
 		cfg.ITermMode = m
+	}
+	if userCfg.MaxPinned > 0 {
+		cfg.MaxPinned = userCfg.MaxPinned
 	}
 	if userCfg.EnabledAgents != nil {
 		enabled := make([]string, 0, len(userCfg.EnabledAgents))
@@ -353,6 +359,7 @@ func (c appConfig) toPublic(binaries map[string]string) publicConfig {
 		Terminals:           supportedTerminals(),
 		DefaultTerminal:     c.DefaultTerminal,
 		ITermMode:           c.ITermMode,
+		MaxPinned:           c.MaxPinned,
 		Launchers:           launchers,
 		ResumeCommands:      c.ResumeCommands,
 		FavoriteDirectories: favs,

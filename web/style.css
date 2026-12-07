@@ -375,6 +375,26 @@ code { font-family: var(--font-mono); overflow-wrap: anywhere; }
   box-shadow: var(--shadow-card-hover);
   transform: translateY(-1px);
 }
+.dir-card.is-pinned {
+  border-color: var(--accent-line);
+}
+.pin-btn {
+  width: 24px; height: 24px; border-radius: 6px; flex: none;
+  display: inline-grid; place-items: center;
+  color: var(--faint); transition: all 120ms;
+}
+.pin-btn svg { width: 14px; height: 14px; display: block; }
+.pin-btn:hover { background: var(--hover); color: var(--accent); }
+.pin-btn[aria-pressed="true"] {
+  color: var(--accent); background: var(--accent-soft);
+}
+.pin-btn[aria-pressed="true"] svg path { fill: currentColor; }
+.dir-card .pin-btn:not([aria-pressed="true"]),
+.session-item .pin-btn:not([aria-pressed="true"]) { opacity: 0; }
+.dir-card:hover .pin-btn,
+.dir-card:focus-within .pin-btn,
+.session-item:hover .pin-btn,
+.session-item:focus-within .pin-btn { opacity: 1; }
 .dir-card.is-unavailable {
   background: var(--surface-subtle);
   border-style: dashed;

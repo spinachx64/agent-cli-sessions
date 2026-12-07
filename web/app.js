@@ -74,6 +74,8 @@ const KEYS = {
   launchHistory: 'codex-session.launch-history',
   palette: 'codex-session.palette.v2',
   theme: 'codex-session.theme',
+  pinnedDirs: 'codex-session.pinned-dirs',
+  pinnedSessions: 'codex-session.pinned-sessions',
 };
 
 const agentConfig = {
@@ -85,6 +87,7 @@ const agentConfig = {
 };
 
 let homeDir = '';
+let maxPinned = 8;
 let enabledAgents = ['codex', 'agy', 'pi', 'claude'];
 let agentStates = {
   codex: { id: 'codex', name: 'Codex', installed: true, installCommand: 'npm install -g @openai/codex', docsUrl: '' },
@@ -109,6 +112,8 @@ let currentAgent = 'codex';
 let currentPalette = 'orange';
 let currentTheme = 'system';
 let launchHistory = [];
+let pinnedDirs = new Set();
+let pinnedSessions = new Set();
 let savedTerminal = '';
 let savedITermMode = '';
 try {
@@ -131,7 +136,35 @@ try {
     launchHistory = stored.map(entry => typeof entry === 'string' ? entry : entry?.cwd)
       .filter(path => typeof path === 'string' && path).slice(0, 6);
   }
+  const storedPinnedDirs = JSON.parse(localStorage.getItem(KEYS.pinnedDirs));
+  if (Array.isArray(storedPinnedDirs)) {
+    pinnedDirs = new Set(storedPinnedDirs.filter(p => typeof p === 'string' && p));
+  }
+  const storedPinnedSessions = JSON.parse(localStorage.getItem(KEYS.pinnedSessions));
+  if (Array.isArray(storedPinnedSessions)) {
+    pinnedSessions = new Set(storedPinnedSessions.filter(k => typeof k === 'string' && k));
+  }
 } catch {}
+
+function savePinned(set, storageKey) {
+  try { localStorage.setItem(storageKey, JSON.stringify([...set])); } catch {}
+}
+
+function togglePin(set, key, storageKey) {
+  if (set.has(key)) {
+    set.delete(key);
+    savePinned(set, storageKey);
+    render();
+    return;
+  }
+  if (set.size >= maxPinned) {
+    showToast(`最多置顶 ${maxPinned} 个，请先取消其他置顶`, true);
+    return;
+  }
+  set.add(key);
+  savePinned(set, storageKey);
+  render();
+}
 
 // 按 agent 缓存活跃会话列表，切 tab 秒开；归档仅 codex 按需拉取
 const activeCache = { codex: null, agy: null, pi: null, claude: null };
@@ -469,6 +502,9 @@ async function loadAppConfig() {
     if (typeof data?.homeDir === 'string') {
       homeDir = data.homeDir;
     }
+    if (typeof data?.maxPinned === 'number' && data.maxPinned > 0) {
+      maxPinned = data.maxPinned;
+    }
     if (data?.platform === 'windows') {
       const kbd = document.querySelector('.search-kbd');
       if (kbd) kbd.textContent = 'Ctrl+K';
@@ -518,7 +554,8 @@ async function loadAppConfig() {
 function directoryCard(cwd, items) {
   const latest = items[0];
   const hasQuick = Boolean(cwd && items.some(s => s.available));
-  const card = element('div', '', `dir-card${hasQuick ? ' has-quick' : ' is-unavailable'}`);
+  const isPinned = Boolean(cwd && pinnedDirs.has(cwd));
+  const card = element('div', '', `dir-card${hasQuick ? ' has-quick' : ' is-unavailable'}${isPinned ? ' is-pinned' : ''}`);
   card.tabIndex = 0;
   card.setAttribute('role', 'button');
   card.setAttribute('aria-haspopup', 'dialog');
@@ -552,6 +589,16 @@ function directoryCard(cwd, items) {
     const t = element('span', formatRelativeTime(latest.updatedAt), 'dir-time');
     t.title = dates.format(new Date(latest.updatedAt * 1000));
     stats.append(t);
+  }
+  if (cwd) {
+    const pinBtn = element('button', '', 'pin-btn');
+    pinBtn.type = 'button';
+    pinBtn.dataset.pinDir = cwd;
+    pinBtn.setAttribute('aria-pressed', String(isPinned));
+    pinBtn.title = isPinned ? '取消置顶' : `置顶卡片（最多 ${maxPinned} 个）`;
+    pinBtn.setAttribute('aria-label', pinBtn.title);
+    pinBtn.append(byID('pin-icon').content.cloneNode(true));
+    stats.append(pinBtn);
   }
   head.append(countBadge, stats);
 
@@ -618,6 +665,12 @@ function directoryCard(cwd, items) {
 
   card.append(head, titleBlock, foot);
   card.addEventListener('click', async event => {
+    const pinEl = event.target.closest('[data-pin-dir]');
+    if (pinEl) {
+      event.stopPropagation();
+      togglePin(pinnedDirs, pinEl.dataset.pinDir, KEYS.pinnedDirs);
+      return;
+    }
     const cp = event.target.closest('[data-copy-path]');
     if (cp) {
       event.stopPropagation();
@@ -847,6 +900,20 @@ function sessionRow(session, showPath, selectable = false, relations = null, ren
   main.append(metaLine);
 
   const right = element('div', '', 'session-right');
+  if (view !== 'archived') {
+    const isPinnedSession = pinnedSessions.has(key);
+    const pinBtn = element('button', '', 'pin-btn');
+    pinBtn.type = 'button';
+    pinBtn.setAttribute('aria-pressed', String(isPinnedSession));
+    pinBtn.title = isPinnedSession ? '取消置顶' : `置顶会话（最多 ${maxPinned} 个）`;
+    pinBtn.setAttribute('aria-label', pinBtn.title);
+    pinBtn.append(byID('pin-icon').content.cloneNode(true));
+    pinBtn.addEventListener('click', event => {
+      event.stopPropagation();
+      togglePin(pinnedSessions, key, KEYS.pinnedSessions);
+    });
+    right.append(pinBtn);
+  }
   if (session.updatedAt) {
     const date = new Date(session.updatedAt * 1000);
     const time = element('time', formatRelativeTime(session.updatedAt), 'session-time');
@@ -979,20 +1046,40 @@ function render() {
   }
 
   if (grouped) {
-    countEl.textContent = groups.size ? `${groups.size} 个目录 · ${visible.length} 个会话` : '';
-    directories.replaceChildren(...Array.from(groups, ([cwd, items]) => directoryCard(cwd, items)));
+    const orderedGroups = Array.from(groups).sort(([cwdA, itemsA], [cwdB, itemsB]) => {
+      const pinA = pinnedDirs.has(cwdA) ? 1 : 0;
+      const pinB = pinnedDirs.has(cwdB) ? 1 : 0;
+      if (pinA !== pinB) return pinB - pinA;
+      return (itemsB[0]?.updatedAt || 0) - (itemsA[0]?.updatedAt || 0);
+    });
+    countEl.textContent = orderedGroups.length ? `${orderedGroups.length} 个目录 · ${visible.length} 个会话` : '';
+    directories.replaceChildren(...orderedGroups.map(([cwd, items]) => directoryCard(cwd, items)));
     list.replaceChildren();
     bulkBar.hidden = true;
   } else {
-    countEl.textContent = visible.length ? `${visible.length} 个会话` : '';
-    list.replaceChildren(...visible.map(session => sessionRow(session, true, selectable, relations)));
+    const orderedVisible = view === 'archived'
+      ? visible
+      : [...visible].sort((a, b) => {
+          const pinA = pinnedSessions.has(sessionKey(a)) ? 1 : 0;
+          const pinB = pinnedSessions.has(sessionKey(b)) ? 1 : 0;
+          if (pinA !== pinB) return pinB - pinA;
+          return (b.updatedAt || 0) - (a.updatedAt || 0);
+        });
+    visibleListSessions = selectable ? orderedVisible : [];
+    countEl.textContent = orderedVisible.length ? `${orderedVisible.length} 个会话` : '';
+    list.replaceChildren(...orderedVisible.map(session => sessionRow(session, true, selectable, relations)));
     directories.replaceChildren();
     bulkBar.hidden = !selectable || !hasData;
     if (selectable && hasData) updateBulkBar();
   }
 
   if (directoryDialog.open) {
-    const scoped = sessions.filter(session => session.cwd === scope);
+    const scoped = sessions.filter(session => session.cwd === scope).sort((a, b) => {
+      const pinA = pinnedSessions.has(sessionKey(a)) ? 1 : 0;
+      const pinB = pinnedSessions.has(sessionKey(b)) ? 1 : 0;
+      if (pinA !== pinB) return pinB - pinA;
+      return (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
     byID('directory-count').textContent = scoped.length ? `${scoped.length} 个可复用会话` : '此目录暂无会话。';
     directorySessions.replaceChildren(...scoped.map(session => sessionRow(session, false, false, relations, true)));
   }

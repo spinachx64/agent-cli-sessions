@@ -2,6 +2,7 @@
   "enabledAgents": ["codex", "agy", "pi", "claude"],
   "defaultTerminal": "iterm2",
   "itermMode": "window",
+  "maxPinned": 8,
   "launchers": [
     {
       "id": "codex",
