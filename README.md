@@ -21,21 +21,9 @@ go run .
 
 ## 自定义配置（可选）
 
-不提供配置文件时，面板使用通用的默认命令（`codex`、`agy`、`pi`）。如需自定义本机 shell alias（例如带代理、`--yolo` 或多 profile 的别名）与常用目录，可将 [config.example.json](config.example.json) 复制为以下任一路径：
+不提供配置文件时，面板开箱使用通用默认命令（`codex`、`agy`、`pi`、`claude`）。如需控制显示的 Agent、绑定本机 shell alias、设置默认终端 / iTerm2 打开位置或常用目录，可将 [config.example.json](config.example.json) 复制为 `./config.json` 或 `~/.config/agent-cli-sessions/config.json`。
 
-1. `./config.json`（已被 `.gitignore` 忽略）
-2. `~/.config/agent-cli-sessions/config.json`
-
-配置项说明：
-
-- `enabledAgents`：启用哪些 CLI 标签（可选值 `"codex"`、`"agy"`、`"pi"`、`"claude"`，默认全部启用）。未列出的 CLI 不会加载对应标签；已启用但本机未安装的 CLI 在打开标签时会直接展示安装命令。
-- `defaultTerminal`：默认打开的终端应用（macOS：`"iterm2"` / `"terminal"`；Windows：`"wt"` / `"powershell"` / `"cmd"`）；在网页设置栏切换后会由浏览器本地记忆覆盖。
-- `itermMode`：macOS 使用 iTerm2 时的打开位置，可选 `"window"`（新建窗口，默认）、`"tab"`（当前窗口新标签页）、`"by-directory"`（按工作目录组织窗口，同一目录复用同一窗口新开标签页）。
-- `launchers`：目录卡片悬停快捷启动、目录弹窗与「新目录启动」中的 Agent 启动按钮列表，每项指定 `command`（会在交互式 zsh 中展开，可直接填写本机 alias）。未配置的已启用品牌会自动保留默认启动器。
-- `resumeCommands`：继续已有会话时使用的命令或 alias：
-  - `codex` / `codexByProvider`：支持按 Codex 会话的 `modelProvider` 映射不同启动命令或 alias。
-  - `agy` / `pi`：Antigravity 与 Pi 恢复会话时使用的命令或 alias。
-- `favoriteDirectories`：「新目录启动」弹窗中的常用目录快捷标签。
+完整字段说明与示例请见 [docs/configuration.md](docs/configuration.md)。
 
 ## 平台兼容与说明
 
