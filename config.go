@@ -63,14 +63,15 @@ type terminalOption struct {
 }
 
 type publicConfig struct {
-	Platform            string             `json:"platform"`
-	HomeDir             string             `json:"homeDir,omitempty"`
-	Agents              []agentStatus      `json:"agents"`
-	Terminals           []terminalOption   `json:"terminals"`
-	DefaultTerminal     string             `json:"defaultTerminal"`
-	ITermMode           string             `json:"itermMode"`
-	Launchers           []publicLauncher   `json:"launchers"`
-	FavoriteDirectories []favoriteDir      `json:"favoriteDirectories"`
+	Platform            string               `json:"platform"`
+	HomeDir             string               `json:"homeDir,omitempty"`
+	Agents              []agentStatus        `json:"agents"`
+	Terminals           []terminalOption     `json:"terminals"`
+	DefaultTerminal     string               `json:"defaultTerminal"`
+	ITermMode           string               `json:"itermMode"`
+	Launchers           []publicLauncher     `json:"launchers"`
+	ResumeCommands      resumeCommandsConfig `json:"resumeCommands"`
+	FavoriteDirectories []favoriteDir        `json:"favoriteDirectories"`
 }
 
 var allSupportedAgents = []string{"codex", "agy", "pi"}
@@ -342,6 +343,7 @@ func (c appConfig) toPublic(binaries map[string]string) publicConfig {
 		DefaultTerminal:     c.DefaultTerminal,
 		ITermMode:           c.ITermMode,
 		Launchers:           launchers,
+		ResumeCommands:      c.ResumeCommands,
 		FavoriteDirectories: favs,
 	}
 }

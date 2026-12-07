@@ -407,6 +407,8 @@ code { font-family: var(--font-mono); overflow-wrap: anywhere; }
   font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums;
 }
 .dir-card-stats { display: flex; align-items: center; gap: 8px; }
+.dir-agent-icons { display: inline-flex; align-items: center; gap: 4px; }
+.dir-agent-icons img { width: 14px; height: 14px; object-fit: contain; display: block; opacity: .88; }
 .dir-count-pill {
   font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
   padding: 2px 8px; border-radius: var(--radius-pill);
@@ -557,9 +559,16 @@ code { font-family: var(--font-mono); overflow-wrap: anywhere; }
 .session-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .session-row.is-selectable { cursor: pointer; }
 .session-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; }
+.session-title-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.session-agent-logo {
+  width: 20px; height: 20px; border-radius: 5px; flex: none;
+  display: inline-grid; place-items: center;
+  background: var(--surface-subtle); border: 1px solid var(--line);
+}
+.session-agent-logo img { width: 13px; height: 13px; object-fit: contain; display: block; }
 .session-title {
   font-size: 14.5px; font-weight: 600; color: var(--ink);
-  overflow-wrap: anywhere; line-height: 1.4;
+  overflow-wrap: anywhere; line-height: 1.4; min-width: 0; flex: 1;
 }
 .session-title.is-renamable { cursor: text; }
 .rename-input {

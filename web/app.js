@@ -1,8 +1,10 @@
 const byID = id => document.getElementById(id);
 
+const agentAll = byID('agent-all');
 const agentCodex = byID('agent-codex');
 const agentAgy = byID('agent-agy');
 const agentPi = byID('agent-pi');
+const badgeAll = byID('badge-all');
 const badgeCodex = byID('badge-codex');
 const badgeAgy = byID('badge-agy');
 const badgePi = byID('badge-pi');
@@ -73,6 +75,7 @@ const KEYS = {
 };
 
 const agentConfig = {
+  all: { name: '全部', supportsArchive: true },
   codex: { name: 'Codex', supportsArchive: true },
   agy: { name: 'Antigravity', supportsArchive: false },
   pi: { name: 'Pi', supportsArchive: false },
@@ -90,6 +93,7 @@ let launchers = [
   { id: 'agy', label: 'Antigravity', sub: 'agy', brand: 'agy', tag: '' },
   { id: 'pi', label: 'Pi', sub: 'pi', brand: 'pi', tag: '' },
 ];
+let resumeCommands = { codex: 'codex', codexByProvider: {}, agy: 'agy', pi: 'pi' };
 let favoriteDirectories = [];
 
 const dates = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
@@ -139,12 +143,28 @@ let pendingDelete = null;
 const selectedIds = new Set();
 let visibleListSessions = [];
 
+function sessionKey(session) {
+  return `${session.agent || currentAgent}:${session.id}`;
+}
+
+function sessionAgent(session) {
+  return session.agent || (currentAgent === 'all' ? 'codex' : currentAgent);
+}
+
 function activeAgent() {
   return agentConfig[currentAgent] || agentConfig.codex;
 }
 
 function currentSessions() {
   if (view === 'archived') return archivedSessions;
+  if (currentAgent === 'all') {
+    const merged = [];
+    for (const id of enabledAgents) {
+      if (Array.isArray(activeCache[id])) merged.push(...activeCache[id]);
+    }
+    merged.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    return merged;
+  }
   return activeCache[currentAgent] || [];
 }
 
@@ -177,11 +197,29 @@ function isAgentInstalled(agent) {
 }
 
 function syncAgentUI() {
-  if (enabledAgents.length > 0 && !enabledAgents.includes(currentAgent)) {
+  const showAll = enabledAgents.length > 1;
+  if (currentAgent === 'all' && !showAll && enabledAgents.length > 0) {
     currentAgent = enabledAgents[0];
+  } else if (currentAgent !== 'all' && enabledAgents.length > 0 && !enabledAgents.includes(currentAgent)) {
+    currentAgent = showAll ? 'all' : enabledAgents[0];
   }
   const cfg = activeAgent();
-  document.title = `${cfg.name} · Agent CLI Sessions`;
+  document.title = currentAgent === 'all' ? 'Agent CLI Sessions' : `${cfg.name} · Agent CLI Sessions`;
+
+  agentAll.hidden = !showAll;
+  agentAll.setAttribute('aria-pressed', String(currentAgent === 'all'));
+  if (showAll) {
+    let total = 0;
+    let anyLoaded = false;
+    for (const id of enabledAgents) {
+      if (Array.isArray(activeCache[id])) {
+        total += activeCache[id].length;
+        anyLoaded = true;
+      }
+    }
+    badgeAll.textContent = anyLoaded ? String(total) : '—';
+  }
+
   const tabMap = { codex: [agentCodex, badgeCodex], agy: [agentAgy, badgeAgy], pi: [agentPi, badgePi] };
   for (const [id, [btn, badge]] of Object.entries(tabMap)) {
     const enabled = enabledAgents.includes(id);
@@ -194,7 +232,10 @@ function syncAgentUI() {
       badge.textContent = activeCache[id] ? String(activeCache[id].length) : '—';
     }
   }
-  archived.hidden = !cfg.supportsArchive || !isAgentInstalled(currentAgent);
+  const canShowArchived = currentAgent === 'all'
+    ? (enabledAgents.includes('codex') && isAgentInstalled('codex'))
+    : (cfg.supportsArchive && isAgentInstalled(currentAgent));
+  archived.hidden = !canShowArchived;
   if (archived.hidden && view === 'archived') view = 'directory';
 }
 
@@ -226,6 +267,18 @@ async function copyPathText(path) {
   } catch {
     showToast('复制路径失败', true);
   }
+}
+
+function resumeCommandName(session) {
+  const ag = sessionAgent(session);
+  if (ag === 'codex') {
+    const byProvider = resumeCommands.codexByProvider || {};
+    if (session.provider && byProvider[session.provider]) return byProvider[session.provider];
+    return resumeCommands.codex || 'codex';
+  }
+  if (ag === 'agy') return resumeCommands.agy || 'agy';
+  if (ag === 'pi') return resumeCommands.pi || 'pi';
+  return ag;
 }
 
 function terminalName() {
@@ -424,6 +477,14 @@ async function loadAppConfig() {
     if (Array.isArray(data?.launchers)) {
       launchers = data.launchers;
     }
+    if (data?.resumeCommands && typeof data.resumeCommands === 'object') {
+      resumeCommands = {
+        codex: data.resumeCommands.codex || 'codex',
+        codexByProvider: data.resumeCommands.codexByProvider || {},
+        agy: data.resumeCommands.agy || 'agy',
+        pi: data.resumeCommands.pi || 'pi',
+      };
+    }
     if (Array.isArray(data?.favoriteDirectories)) {
       favoriteDirectories = data.favoriteDirectories;
     }
@@ -446,6 +507,20 @@ function directoryCard(cwd, items) {
   const countBadge = element('span', String(items.length), 'dir-count-badge');
   countBadge.title = `${items.length} 个会话`;
   const stats = element('div', '', 'dir-card-stats');
+  if (currentAgent === 'all') {
+    const presentAgents = [...new Set(items.map(s => sessionAgent(s)))];
+    if (presentAgents.length > 0) {
+      const icons = element('span', '', 'dir-agent-icons');
+      for (const ag of presentAgents) {
+        const logo = createBrandLogo(ag);
+        if (logo) {
+          logo.title = agentConfig[ag]?.name || ag;
+          icons.append(logo);
+        }
+      }
+      stats.append(icons);
+    }
+  }
   if (!hasQuick) {
     stats.append(element('span', '目录失效', 'dir-unavailable-tag'));
   } else if (latest?.updatedAt) {
@@ -503,8 +578,11 @@ function directoryCard(cwd, items) {
       }
       const resumeBtn = element('button', '', 'quick-btn is-resume');
       resumeBtn.type = 'button';
+      const cmdName = resumeCommandName(latestAvailable);
       resumeBtn.dataset.quickResume = latestAvailable.id;
-      resumeBtn.title = `继续最近会话：${latestAvailable.title}`;
+      resumeBtn.dataset.resumeCmd = cmdName;
+      resumeBtn.dataset.resumeTitle = latestAvailable.title;
+      resumeBtn.title = `在 ${terminalName()} 使用 ${cmdName} 继续最近会话：${latestAvailable.title}`;
       resumeBtn.setAttribute('aria-label', resumeBtn.title);
       resumeBtn.append(byID('terminal-icon').content.cloneNode(true));
       btns.append(resumeBtn);
@@ -529,7 +607,7 @@ function directoryCard(cwd, items) {
       const selectedName = terminalName();
       try {
         const params = new URLSearchParams({
-          agent: currentAgent,
+          agent: sessionAgent(latestAvailable),
           terminal: selectedTerminal,
           itermMode: currentITermMode(),
         });
@@ -570,8 +648,9 @@ function directoryCard(cwd, items) {
 }
 
 function sessionPreview(session) {
+  const ag = sessionAgent(session);
   const panel = element('section', '', 'session-preview');
-  panel.id = `preview-${session.id}`;
+  panel.id = `preview-${ag}-${session.id}`;
   panel.hidden = true;
   panel.setAttribute('aria-label', '最近的对话');
   const hint = element('p', '', 'preview-hint');
@@ -598,10 +677,10 @@ function sessionPreview(session) {
     fetching = true;
     hint.textContent = '正在读取对话…';
     try {
-      const response = await fetch(`/api/sessions/${encodeURIComponent(session.id)}/preview?agent=${encodeURIComponent(currentAgent)}`, { cache: 'no-store' });
+      const response = await fetch(`/api/sessions/${encodeURIComponent(session.id)}/preview?agent=${encodeURIComponent(ag)}`, { cache: 'no-store' });
       if (!response.ok) throw new Error((await response.text()).trim());
       const entries = await response.json();
-      const assistantLabel = activeAgent().name;
+      const assistantLabel = agentConfig[ag]?.name || ag;
       messages.replaceChildren(...entries.map(entry => {
         const isUser = entry.role === 'user';
         const message = element('li', '', `preview-message${isUser ? ' is-user' : ''}`);
@@ -639,7 +718,9 @@ function focusRelatedSessions(parentId) {
 }
 
 function sessionRow(session, showPath, selectable = false, relations = null, renamable = false) {
-  const isSelected = selectable && selectedIds.has(session.id);
+  const ag = sessionAgent(session);
+  const key = sessionKey(session);
+  const isSelected = selectable && selectedIds.has(key);
   const parentRef = session.forkedFromId || session.parentId || '';
   const isDerived = Boolean(parentRef) || (session.source || '').startsWith('subAgent');
   const li = element('li', '', `session-item${isSelected ? ' is-selected' : ''}${isDerived ? ' is-derived' : ''}`);
@@ -653,8 +734,8 @@ function sessionRow(session, showPath, selectable = false, relations = null, ren
     checkbox.setAttribute('aria-label', `选择会话 ${session.title}`);
     const setChecked = checked => {
       checkbox.checked = checked;
-      if (checked) selectedIds.add(session.id);
-      else selectedIds.delete(session.id);
+      if (checked) selectedIds.add(key);
+      else selectedIds.delete(key);
       li.classList.toggle('is-selected', checked);
       updateBulkBar();
     };
@@ -668,8 +749,19 @@ function sessionRow(session, showPath, selectable = false, relations = null, ren
   }
 
   const main = element('div', '', 'session-main');
+  const titleRow = element('div', '', 'session-title-row');
+  if (currentAgent === 'all') {
+    const logo = createBrandLogo(ag);
+    if (logo) {
+      const badge = element('span', '', 'session-agent-logo');
+      badge.title = agentConfig[ag]?.name || ag;
+      badge.append(logo);
+      titleRow.append(badge);
+    }
+  }
   const titleEl = element('div', session.title, 'session-title');
-  main.append(titleEl);
+  titleRow.append(titleEl);
+  main.append(titleRow);
 
   if (renamable) {
     titleEl.classList.add('is-renamable');
@@ -742,7 +834,7 @@ function sessionRow(session, showPath, selectable = false, relations = null, ren
   const preview = sessionPreview(session);
   controls.append(preview.button);
 
-  const actionsForView = activeAgent().supportsArchive
+  const actionsForView = (agentConfig[ag]?.supportsArchive)
     ? (view === 'archived' ? [['unarchive', '取消归档']] : [['archive', '归档']])
     : [];
   actionsForView.push(['delete', '删除']);
@@ -767,7 +859,9 @@ function sessionRow(session, showPath, selectable = false, relations = null, ren
     controls.append(element('span', '', 'ctrl-sep'));
     const openBtn = element('button', '', 'resume-btn');
     openBtn.type = 'button';
-    openBtn.title = `在 ${terminalName()} 继续会话`;
+    const cmdName = resumeCommandName(session);
+    openBtn.dataset.resumeCmd = cmdName;
+    openBtn.title = `在 ${terminalName()} 使用 ${cmdName} 继续会话`;
     openBtn.append(byID('terminal-icon').content.cloneNode(true), element('span', '继续'));
     openBtn.addEventListener('click', async () => {
       openBtn.disabled = true;
@@ -775,7 +869,7 @@ function sessionRow(session, showPath, selectable = false, relations = null, ren
       const selectedName = terminalName();
       try {
         const params = new URLSearchParams({
-          agent: currentAgent,
+          agent: ag,
           terminal: selectedTerminal,
           itermMode: currentITermMode(),
         });
@@ -799,7 +893,7 @@ function sessionRow(session, showPath, selectable = false, relations = null, ren
 
 function render() {
   syncAgentUI();
-  const currentInfo = agentStates[currentAgent];
+  const currentInfo = currentAgent === 'all' ? null : agentStates[currentAgent];
   if (currentInfo && !currentInfo.installed) {
     installGuide.hidden = false;
     status.hidden = true;
@@ -849,9 +943,9 @@ function render() {
 
   const selectable = !grouped && (view === 'recent' || view === 'archived');
   if (selectable) {
-    const validIds = new Set(visible.map(s => s.id));
-    for (const id of [...selectedIds]) {
-      if (!validIds.has(id)) selectedIds.delete(id);
+    const validKeys = new Set(visible.map(sessionKey));
+    for (const k of [...selectedIds]) {
+      if (!validKeys.has(k)) selectedIds.delete(k);
     }
     visibleListSessions = visible;
   } else {
@@ -904,7 +998,8 @@ async function fetchAgent(agent, isArchived = false) {
   if (isArchived) params.set('archived', 'true');
   const response = await fetch(`/api/sessions?${params}`, { cache: 'no-store' });
   if (!response.ok) throw new Error((await response.text()).trim() || `无法读取 ${agentConfig[agent].name} 会话`);
-  return response.json();
+  const rows = await response.json();
+  return rows.map(r => ({ ...r, agent: r.agent || agent }));
 }
 
 async function loadAgent(agent, isArchived = false, silent = false) {
@@ -935,9 +1030,9 @@ async function refreshAll() {
   const tasks = [];
   for (const agent of enabledAgents) {
     if (!isAgentInstalled(agent)) continue;
-    tasks.push(loadAgent(agent, false, currentAgent !== agent));
+    tasks.push(loadAgent(agent, false, currentAgent !== agent && currentAgent !== 'all'));
   }
-  if (view === 'archived' && currentAgent === 'codex' && enabledAgents.includes('codex') && isAgentInstalled('codex')) {
+  if (view === 'archived' && (currentAgent === 'codex' || currentAgent === 'all') && enabledAgents.includes('codex') && isAgentInstalled('codex')) {
     tasks.push(loadAgent('codex', true, false));
   }
   await Promise.all(tasks);
@@ -968,8 +1063,9 @@ async function startInlineRename(session, titleEl) {
       return;
     }
     input.disabled = true;
+    const ag = sessionAgent(session);
     try {
-      const response = await fetch(`/api/sessions/${encodeURIComponent(session.id)}/rename?agent=${encodeURIComponent(currentAgent)}`, {
+      const response = await fetch(`/api/sessions/${encodeURIComponent(session.id)}/rename?agent=${encodeURIComponent(ag)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: nextTitle }),
@@ -978,7 +1074,7 @@ async function startInlineRename(session, titleEl) {
       const data = await response.json();
       const savedTitle = data?.title || nextTitle;
       session.title = savedTitle;
-      for (const bucket of [activeCache[currentAgent], archivedSessions]) {
+      for (const bucket of [activeCache[ag], archivedSessions]) {
         if (!Array.isArray(bucket)) continue;
         const hit = bucket.find(item => item.id === session.id);
         if (hit) hit.title = savedTitle;
@@ -1011,18 +1107,19 @@ async function startInlineRename(session, titleEl) {
 }
 
 async function updateSession(session, action, label) {
+  const ag = sessionAgent(session);
   setSyncing(1);
   try {
-    const response = await fetch(`/api/sessions/${encodeURIComponent(session.id)}/${action}?agent=${encodeURIComponent(currentAgent)}`, { method: 'POST' });
+    const response = await fetch(`/api/sessions/${encodeURIComponent(session.id)}/${action}?agent=${encodeURIComponent(ag)}`, { method: 'POST' });
     if (!response.ok) throw new Error((await response.text()).trim());
     if (view === 'archived') {
       archivedSessions = archivedSessions.filter(item => item.id !== session.id);
-    } else if (activeCache[currentAgent]) {
-      activeCache[currentAgent] = activeCache[currentAgent].filter(item => item.id !== session.id);
+    } else if (activeCache[ag]) {
+      activeCache[ag] = activeCache[ag].filter(item => item.id !== session.id);
     }
     render();
     showToast(`已${label}「${session.title}」`);
-    await loadAgent(currentAgent, view === 'archived', true);
+    await loadAgent(ag, view === 'archived', true);
   } catch (error) {
     showToast(error.message || `无法${label}会话`, true);
   } finally {
@@ -1038,10 +1135,10 @@ function updateBulkBar() {
   bulkSelectLabel.textContent = count > 0 ? `已选 ${count} / ${total} 项` : `全选（${total}）`;
   bulkBar.classList.toggle('is-active', count > 0);
   bulkActions.hidden = count === 0;
-  const supportsArchive = activeAgent().supportsArchive;
-  bulkArchiveBtn.hidden = !supportsArchive;
-  if (supportsArchive) {
-    bulkArchiveBtn.textContent = view === 'archived' ? `批量取消归档 (${count})` : `批量归档 (${count})`;
+  const archivableCount = visibleListSessions.filter(s => selectedIds.has(sessionKey(s)) && agentConfig[sessionAgent(s)]?.supportsArchive).length;
+  bulkArchiveBtn.hidden = archivableCount === 0;
+  if (archivableCount > 0) {
+    bulkArchiveBtn.textContent = view === 'archived' ? `批量取消归档 (${archivableCount})` : `批量归档 (${archivableCount})`;
   }
   bulkDeleteBtn.textContent = `批量删除 (${count})`;
   bulkArchiveBtn.disabled = loadingCount > 0;
@@ -1056,17 +1153,20 @@ async function runBulkAction(targets, action, label) {
   let succeeded = 0;
   let failed = 0;
   let firstError = '';
+  const touchedAgents = new Set();
   try {
     for (const session of targets) {
+      const ag = sessionAgent(session);
       try {
-        const response = await fetch(`/api/sessions/${encodeURIComponent(session.id)}/${action}?agent=${encodeURIComponent(currentAgent)}`, { method: 'POST' });
+        const response = await fetch(`/api/sessions/${encodeURIComponent(session.id)}/${action}?agent=${encodeURIComponent(ag)}`, { method: 'POST' });
         if (!response.ok) throw new Error((await response.text()).trim());
         succeeded++;
-        selectedIds.delete(session.id);
+        touchedAgents.add(ag);
+        selectedIds.delete(sessionKey(session));
         if (isArchivedView) {
           archivedSessions = archivedSessions.filter(item => item.id !== session.id);
-        } else if (activeCache[currentAgent]) {
-          activeCache[currentAgent] = activeCache[currentAgent].filter(item => item.id !== session.id);
+        } else if (activeCache[ag]) {
+          activeCache[ag] = activeCache[ag].filter(item => item.id !== session.id);
         }
       } catch (err) {
         failed++;
@@ -1081,7 +1181,7 @@ async function runBulkAction(targets, action, label) {
     } else {
       showToast(firstError || `批量${label}失败`, true);
     }
-    await loadAgent(currentAgent, isArchivedView, true);
+    await Promise.all([...touchedAgents].map(ag => loadAgent(ag, isArchivedView, true)));
   } finally {
     setSyncing(-1);
     render();
@@ -1089,7 +1189,8 @@ async function runBulkAction(targets, action, label) {
 }
 
 function switchAgent(next) {
-  if (currentAgent === next || !agentConfig[next] || !enabledAgents.includes(next)) return;
+  if (currentAgent === next || !agentConfig[next]) return;
+  if (next !== 'all' && !enabledAgents.includes(next)) return;
   currentAgent = next;
   selectedIds.clear();
   try { localStorage.setItem(KEYS.agent, next); } catch {}
@@ -1097,7 +1198,13 @@ function switchAgent(next) {
   actionStatus.textContent = '';
   syncAgentUI();
   render();
-  if (isAgentInstalled(next) && !activeCache[next]) loadAgent(next, false, false);
+  if (next === 'all') {
+    for (const id of enabledAgents) {
+      if (isAgentInstalled(id) && !activeCache[id]) loadAgent(id, false, false);
+    }
+  } else if (isAgentInstalled(next) && !activeCache[next]) {
+    loadAgent(next, false, false);
+  }
 }
 
 function switchView(next) {
@@ -1282,12 +1389,13 @@ function openDeleteConfirm(targets) {
   pendingDelete = listTargets;
   if (listTargets.length === 1) {
     const session = listTargets[0];
-    confirmMessage.textContent = currentAgent === 'codex'
+    confirmMessage.textContent = sessionAgent(session) === 'codex'
       ? `永久删除「${session.title}」及其派生子会话？此操作无法撤销。`
       : `永久删除「${session.title}」？此操作无法撤销。`;
   } else {
-    confirmMessage.textContent = currentAgent === 'codex'
-      ? `永久删除已选中的 ${listTargets.length} 个会话及其派生子会话？此操作无法撤销。`
+    const hasCodex = listTargets.some(s => sessionAgent(s) === 'codex');
+    confirmMessage.textContent = hasCodex
+      ? `永久删除已选中的 ${listTargets.length} 个会话（含 Codex 派生子会话）？此操作无法撤销。`
       : `永久删除已选中的 ${listTargets.length} 个会话？此操作无法撤销。`;
   }
   confirmDialog.showModal();
@@ -1319,7 +1427,7 @@ confirmDialog.addEventListener('close', () => {
 
 bulkSelectAll.addEventListener('change', () => {
   if (bulkSelectAll.checked) {
-    for (const s of visibleListSessions) selectedIds.add(s.id);
+    for (const s of visibleListSessions) selectedIds.add(sessionKey(s));
   } else {
     selectedIds.clear();
   }
@@ -1330,13 +1438,13 @@ bulkClearBtn.addEventListener('click', () => {
   render();
 });
 bulkArchiveBtn.addEventListener('click', () => {
-  const targets = visibleListSessions.filter(s => selectedIds.has(s.id));
+  const targets = visibleListSessions.filter(s => selectedIds.has(sessionKey(s)) && agentConfig[sessionAgent(s)]?.supportsArchive);
   const action = view === 'archived' ? 'unarchive' : 'archive';
   const label = view === 'archived' ? '取消归档' : '归档';
   runBulkAction(targets, action, label);
 });
 bulkDeleteBtn.addEventListener('click', () => {
-  const targets = visibleListSessions.filter(s => selectedIds.has(s.id));
+  const targets = visibleListSessions.filter(s => selectedIds.has(sessionKey(s)));
   openDeleteConfirm(targets);
 });
 
@@ -1392,6 +1500,7 @@ themeOptions.addEventListener('click', event => {
 darkQuery.addEventListener('change', applyAppearance);
 
 // 顶栏与快捷键
+agentAll.addEventListener('click', () => switchAgent('all'));
 agentCodex.addEventListener('click', () => switchAgent('codex'));
 agentAgy.addEventListener('click', () => switchAgent('agy'));
 agentPi.addEventListener('click', () => switchAgent('pi'));
@@ -1404,7 +1513,14 @@ terminal.addEventListener('change', () => {
   try { localStorage.setItem(KEYS.terminal, terminal.value); } catch {}
   syncITermModeVisibility();
   for (const btn of document.querySelectorAll('.resume-btn')) {
-    btn.title = `在 ${terminalName()} 继续会话`;
+    const cmd = btn.dataset.resumeCmd || '';
+    btn.title = cmd ? `在 ${terminalName()} 使用 ${cmd} 继续会话` : `在 ${terminalName()} 继续会话`;
+  }
+  for (const btn of document.querySelectorAll('[data-quick-resume]')) {
+    const cmd = btn.dataset.resumeCmd || '';
+    const title = btn.dataset.resumeTitle || '';
+    btn.title = cmd ? `在 ${terminalName()} 使用 ${cmd} 继续最近会话：${title}` : `继续最近会话：${title}`;
+    btn.setAttribute('aria-label', btn.title);
   }
 });
 itermModeSelect.addEventListener('change', () => {
