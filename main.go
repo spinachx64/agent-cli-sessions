@@ -1,0 +1,402 @@
+package main
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+)
+
+//go:embed web/*
+var assets embed.FS
+
+func main() {
+	port := flag.Int("port", 8787, "local HTTP port (0 chooses a free port)")
+	binary := flag.String("codex", "codex", "path to the Codex CLI")
+	agyBinary := flag.String("agy", "agy", "path to the Antigravity CLI")
+	flag.Parse()
+
+	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(*port)))
+	if err != nil {
+		log.Fatal(err)
+	}
+	web, err := fs.Sub(assets, "web")
+	if err != nil {
+		log.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /", http.FileServer(http.FS(web)))
+	historyOperations := map[string]chan struct{}{
+		"codex": make(chan struct{}, 1),
+		"agy":   make(chan struct{}, 1),
+	}
+	reserveHistory := func(w http.ResponseWriter, agent string) (func(), bool) {
+		ch := historyOperations[agent]
+		select {
+		case ch <- struct{}{}:
+			return func() { <-ch }, true
+		default:
+			http.Error(w, "已有会话操作正在进行，请稍后重试。", http.StatusTooManyRequests)
+			return nil, false
+		}
+	}
+	sameOrigin := func(r *http.Request) bool {
+		return r.Header.Get("Origin") == "http://"+listener.Addr().String()
+	}
+	parseAgent := func(w http.ResponseWriter, r *http.Request) (string, bool) {
+		switch agent := r.URL.Query().Get("agent"); agent {
+		case "", "codex":
+			return "codex", true
+		case "agy":
+			return "agy", true
+		default:
+			http.Error(w, "不支持所选 Agent。", http.StatusBadRequest)
+			return "", false
+		}
+	}
+	var sessionsMu sync.RWMutex
+	knownSessions := map[string]map[bool]map[string]session{
+		"codex": {false: {}, true: {}},
+		"agy":   {false: {}, true: {}},
+	}
+	mux.HandleFunc("GET /api/sessions", func(w http.ResponseWriter, r *http.Request) {
+		agent, ok := parseAgent(w, r)
+		if !ok {
+			return
+		}
+		release, ok := reserveHistory(w, agent)
+		if !ok {
+			return
+		}
+		defer release()
+		archived := r.URL.Query().Get("archived") == "true"
+		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+		defer cancel()
+		var (
+			sessions []session
+			err      error
+		)
+		if agent == "agy" {
+			if archived {
+				sessions = []session{}
+			} else {
+				sessions, err = listAgySessions(ctx)
+			}
+		} else {
+			sessions, err = listSessions(ctx, *binary, archived)
+		}
+		if err != nil {
+			log.Printf("读取 %s 会话: %v", agent, err)
+			if agent == "agy" {
+				http.Error(w, "无法读取 Antigravity 会话。请确认本地数据目录可读，并查看启动面板的终端。", http.StatusBadGateway)
+			} else {
+				http.Error(w, "无法读取 Codex 会话。请确认 Codex CLI 可用，并查看启动面板的终端。", http.StatusBadGateway)
+			}
+			return
+		}
+		snapshot := make(map[string]session, len(sessions))
+		for _, session := range sessions {
+			snapshot[session.ID] = session
+		}
+		sessionsMu.Lock()
+		knownSessions[agent][archived] = snapshot
+		sessionsMu.Unlock()
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if err := json.NewEncoder(w).Encode(sessions); err != nil {
+			log.Printf("发送会话列表: %v", err)
+		}
+	})
+	mux.HandleFunc("GET /api/sessions/{id}/preview", func(w http.ResponseWriter, r *http.Request) {
+		agent, ok := parseAgent(w, r)
+		if !ok {
+			return
+		}
+		id := r.PathValue("id")
+		sessionsMu.RLock()
+		_, active := knownSessions[agent][false][id]
+		_, archived := knownSessions[agent][true][id]
+		sessionsMu.RUnlock()
+		if !active && !archived {
+			http.Error(w, "找不到会话，请刷新列表。", http.StatusNotFound)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		defer cancel()
+		var (
+			messages []previewMessage
+			err      error
+		)
+		if agent == "agy" {
+			messages, err = previewAgySession(ctx, id)
+		} else {
+			messages, err = previewSession(ctx, *binary, id)
+		}
+		if err != nil {
+			log.Printf("预览 %s 会话: %v", agent, err)
+			http.Error(w, "无法读取会话预览，请重试。", http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if err := json.NewEncoder(w).Encode(messages); err != nil {
+			log.Printf("发送会话预览: %v", err)
+		}
+	})
+	mux.HandleFunc("POST /api/sessions/{id}/open", func(w http.ResponseWriter, r *http.Request) {
+		if !sameOrigin(r) {
+			http.Error(w, "请从面板打开会话。", http.StatusForbidden)
+			return
+		}
+		agent, ok := parseAgent(w, r)
+		if !ok {
+			return
+		}
+		terminal := r.URL.Query().Get("terminal")
+		switch terminal {
+		case "":
+			terminal = "iterm2"
+		case "iterm2", "terminal":
+		default:
+			http.Error(w, "不支持所选终端。", http.StatusBadRequest)
+			return
+		}
+		profileOverride := r.URL.Query().Get("profile")
+		if profileOverride != "" && profileOverride != "openai" && profileOverride != "company" {
+			http.Error(w, "不支持所选配置。", http.StatusBadRequest)
+			return
+		}
+		cwdOverride := r.URL.Query().Get("cwd")
+		if cwdOverride != "" {
+			var err error
+			cwdOverride, err = existingDirectory(cwdOverride)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+		}
+		sessionsMu.RLock()
+		session, found := knownSessions[agent][false][r.PathValue("id")]
+		sessionsMu.RUnlock()
+		if !found {
+			http.Error(w, "找不到会话，请刷新列表。", http.StatusNotFound)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+		defer cancel()
+		var err error
+		if agent == "agy" {
+			err = openAgyTerminal(ctx, *agyBinary, session, terminal, cwdOverride)
+		} else {
+			err = openTerminal(ctx, *binary, session, terminal, profileOverride, cwdOverride)
+		}
+		if err != nil {
+			log.Printf("打开终端 %s (%s): %v", terminal, agent, err)
+			message := "无法打开系统终端。请检查工作目录和 Terminal.app。"
+			if terminal == "iterm2" {
+				message = "无法打开 iTerm2。请检查目录、iTerm2 和 macOS 自动化权限。"
+			}
+			http.Error(w, message, http.StatusBadGateway)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /api/agents/start", func(w http.ResponseWriter, r *http.Request) {
+		if !sameOrigin(r) {
+			http.Error(w, "请从面板启动新会话。", http.StatusForbidden)
+			return
+		}
+		var request struct {
+			Agent    string `json:"agent"`
+			CWD      string `json:"cwd"`
+			Terminal string `json:"terminal"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&request); err != nil {
+			http.Error(w, "无法读取启动参数。", http.StatusBadRequest)
+			return
+		}
+		switch request.Agent {
+		case "codex1", "codex7", "pi", "agy1":
+		default:
+			http.Error(w, "不支持所选 Agent。", http.StatusBadRequest)
+			return
+		}
+		if request.Terminal != "iterm2" && request.Terminal != "terminal" {
+			http.Error(w, "不支持所选终端。", http.StatusBadRequest)
+			return
+		}
+		cwd, err := existingDirectory(request.CWD)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+		defer cancel()
+		// This is a fixed shell token so zsh can expand the configured alias.
+		if err := launchInTerminal(ctx, request.Terminal, cwd, request.Agent, "", true); err != nil {
+			log.Printf("启动新会话 %s: %v", request.Agent, err)
+			http.Error(w, "无法启动新会话，请检查工作目录和所选终端。", http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if err := json.NewEncoder(w).Encode(map[string]string{"cwd": cwd}); err != nil {
+			log.Printf("发送工作目录: %v", err)
+		}
+	})
+	mux.HandleFunc("POST /api/directories/open", func(w http.ResponseWriter, r *http.Request) {
+		if !sameOrigin(r) {
+			http.Error(w, "请从面板打开工作目录。", http.StatusForbidden)
+			return
+		}
+		var request struct {
+			CWD      string `json:"cwd"`
+			Terminal string `json:"terminal"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&request); err != nil {
+			http.Error(w, "无法读取终端启动参数。", http.StatusBadRequest)
+			return
+		}
+		if request.Terminal != "iterm2" && request.Terminal != "terminal" {
+			http.Error(w, "不支持所选终端。", http.StatusBadRequest)
+			return
+		}
+		cwd, err := existingDirectory(request.CWD)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+		defer cancel()
+		if err := openDirectoryTerminal(ctx, request.Terminal, cwd); err != nil {
+			log.Printf("打开目录终端: %v", err)
+			http.Error(w, "无法打开终端，请检查所选终端和工作目录。", http.StatusBadGateway)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /api/directories/reveal", func(w http.ResponseWriter, r *http.Request) {
+		if !sameOrigin(r) {
+			http.Error(w, "请从面板打开目录。", http.StatusForbidden)
+			return
+		}
+		var request struct {
+			CWD string `json:"cwd"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&request); err != nil {
+			http.Error(w, "无法读取目录参数。", http.StatusBadRequest)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		if err := revealFolder(ctx, request.CWD); err != nil {
+			log.Printf("在 Finder 打开目录: %v", err)
+			http.Error(w, "无法在 Finder 中打开该目录。", http.StatusBadGateway)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /api/directories/choose", func(w http.ResponseWriter, r *http.Request) {
+		if !sameOrigin(r) {
+			http.Error(w, "请从面板选择工作目录。", http.StatusForbidden)
+			return
+		}
+		var request struct {
+			CWD string `json:"cwd"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&request); err != nil {
+			http.Error(w, "无法读取目录选择参数。", http.StatusBadRequest)
+			return
+		}
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(3*time.Minute + 10*time.Second))
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+		defer cancel()
+		cwd, err := chooseFolder(ctx, request.CWD)
+		if err != nil {
+			log.Printf("选择工作目录: %v", err)
+			http.Error(w, "无法打开目录选择器，请尝试直接输入路径。", http.StatusBadGateway)
+			return
+		}
+		if cwd == "" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if err := json.NewEncoder(w).Encode(map[string]string{"cwd": cwd}); err != nil {
+			log.Printf("发送工作目录: %v", err)
+		}
+	})
+	mux.HandleFunc("POST /api/sessions/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
+		if !sameOrigin(r) {
+			http.Error(w, "请从面板操作会话。", http.StatusForbidden)
+			return
+		}
+		agent, ok := parseAgent(w, r)
+		if !ok {
+			return
+		}
+		action := r.PathValue("action")
+		if action != "archive" && action != "unarchive" && action != "delete" {
+			http.NotFound(w, r)
+			return
+		}
+		if agent == "agy" && action != "delete" {
+			http.Error(w, "Antigravity 会话暂不支持归档操作。", http.StatusBadRequest)
+			return
+		}
+		release, ok := reserveHistory(w, agent)
+		if !ok {
+			return
+		}
+		defer release()
+		id := r.PathValue("id")
+		sessionsMu.RLock()
+		_, active := knownSessions[agent][false][id]
+		_, archived := knownSessions[agent][true][id]
+		sessionsMu.RUnlock()
+		if (action == "archive" && !active) || (action == "unarchive" && !archived) || (!active && !archived) {
+			http.Error(w, "会话状态已变化，请刷新列表。", http.StatusConflict)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+		defer cancel()
+		var err error
+		if agent == "agy" {
+			err = deleteAgySession(ctx, *agyBinary, id)
+		} else {
+			err = updateSession(ctx, *binary, "thread/"+action, id)
+		}
+		if err != nil {
+			log.Printf("更新 %s 会话: %v", agent, err)
+			http.Error(w, "操作未确认成功。请查看启动面板的终端，或刷新后重试。", http.StatusBadGateway)
+			return
+		}
+		sessionsMu.Lock()
+		delete(knownSessions[agent][false], id)
+		delete(knownSessions[agent][true], id)
+		sessionsMu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	server := &http.Server{
+		ReadHeaderTimeout: 5 * time.Second,
+		WriteTimeout:      55 * time.Second,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Host != listener.Addr().String() {
+				http.Error(w, "Invalid host", http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+			mux.ServeHTTP(w, r)
+		}),
+	}
+	fmt.Printf("Codex 会话面板  http://%s\n", listener.Addr())
+	log.Fatal(server.Serve(listener))
+}
