@@ -208,6 +208,14 @@ func main() {
 			http.Error(w, "不支持所选终端。", http.StatusBadRequest)
 			return
 		}
+		itermMode := r.URL.Query().Get("itermMode")
+		if itermMode == "" {
+			itermMode = cfg.ITermMode
+		}
+		if !isValidITermMode(itermMode) {
+			http.Error(w, "不支持所选 iTerm2 打开方式。", http.StatusBadRequest)
+			return
+		}
 		cwdOverride := r.URL.Query().Get("cwd")
 		if cwdOverride != "" {
 			var err error
@@ -229,11 +237,11 @@ func main() {
 		var err error
 		switch agent {
 		case "agy":
-			err = openAgyTerminal(ctx, cfg.ResumeCommands.Agy, session, terminal, cwdOverride)
+			err = openAgyTerminal(ctx, cfg.ResumeCommands.Agy, session, terminal, itermMode, cwdOverride)
 		case "pi":
-			err = openPiTerminal(ctx, cfg.ResumeCommands.Pi, session, terminal, cwdOverride)
+			err = openPiTerminal(ctx, cfg.ResumeCommands.Pi, session, terminal, itermMode, cwdOverride)
 		default:
-			err = openTerminal(ctx, cfg.codexResumeCommand(session.Provider), session, terminal, cwdOverride)
+			err = openTerminal(ctx, cfg.codexResumeCommand(session.Provider), session, terminal, itermMode, cwdOverride)
 		}
 		if err != nil {
 			log.Printf("打开终端 %s (%s): %v", terminal, agent, err)
@@ -252,9 +260,10 @@ func main() {
 			return
 		}
 		var request struct {
-			Agent    string `json:"agent"`
-			CWD      string `json:"cwd"`
-			Terminal string `json:"terminal"`
+			Agent     string `json:"agent"`
+			CWD       string `json:"cwd"`
+			Terminal  string `json:"terminal"`
+			ITermMode string `json:"itermMode"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&request); err != nil {
 			http.Error(w, "无法读取启动参数。", http.StatusBadRequest)
@@ -269,6 +278,14 @@ func main() {
 			http.Error(w, "不支持所选终端。", http.StatusBadRequest)
 			return
 		}
+		itermMode := request.ITermMode
+		if itermMode == "" {
+			itermMode = cfg.ITermMode
+		}
+		if !isValidITermMode(itermMode) {
+			http.Error(w, "不支持所选 iTerm2 打开方式。", http.StatusBadRequest)
+			return
+		}
 		cwd, err := existingDirectory(request.CWD)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -276,7 +293,7 @@ func main() {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 		defer cancel()
-		if err := launchInTerminal(ctx, request.Terminal, cwd, launcher.Command, "", true); err != nil {
+		if err := launchInTerminal(ctx, request.Terminal, itermMode, cwd, launcher.Command, "", true); err != nil {
 			log.Printf("启动新会话 %s: %v", request.Agent, err)
 			http.Error(w, "无法启动新会话，请检查工作目录和所选终端。", http.StatusBadGateway)
 			return
@@ -292,8 +309,9 @@ func main() {
 			return
 		}
 		var request struct {
-			CWD      string `json:"cwd"`
-			Terminal string `json:"terminal"`
+			CWD       string `json:"cwd"`
+			Terminal  string `json:"terminal"`
+			ITermMode string `json:"itermMode"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&request); err != nil {
 			http.Error(w, "无法读取终端启动参数。", http.StatusBadRequest)
@@ -303,6 +321,14 @@ func main() {
 			http.Error(w, "不支持所选终端。", http.StatusBadRequest)
 			return
 		}
+		itermMode := request.ITermMode
+		if itermMode == "" {
+			itermMode = cfg.ITermMode
+		}
+		if !isValidITermMode(itermMode) {
+			http.Error(w, "不支持所选 iTerm2 打开方式。", http.StatusBadRequest)
+			return
+		}
 		cwd, err := existingDirectory(request.CWD)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -310,7 +336,7 @@ func main() {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 		defer cancel()
-		if err := openDirectoryTerminal(ctx, request.Terminal, cwd); err != nil {
+		if err := openDirectoryTerminal(ctx, request.Terminal, itermMode, cwd); err != nil {
 			log.Printf("打开目录终端: %v", err)
 			http.Error(w, "无法打开终端，请检查所选终端和工作目录。", http.StatusBadGateway)
 			return

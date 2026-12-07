@@ -8,6 +8,8 @@ const badgeAgy = byID('badge-agy');
 const badgePi = byID('badge-pi');
 const search = byID('search');
 const terminal = byID('terminal');
+const itermModeSection = byID('iterm-mode-section');
+const itermModeSelect = byID('iterm-mode');
 const refresh = byID('refresh');
 const settingsBtn = byID('settings-btn');
 const settingsDrawer = byID('settings-drawer');
@@ -44,6 +46,7 @@ const directoryDialog = byID('directory-dialog');
 const directorySessions = byID('directory-sessions');
 const directoryActionStatus = byID('directory-action-status');
 const directoryTerminal = byID('directory-terminal');
+const directoryCopyPath = byID('directory-copy-path');
 const directoryLauncherItems = byID('directory-launcher-items');
 const agentLaunchers = byID('agent-launchers');
 const launchDialog = byID('launch-dialog');
@@ -62,6 +65,7 @@ const toastRegion = byID('toast-region');
 
 const KEYS = {
   terminal: 'codex-session.terminal',
+  itermMode: 'codex-session.iterm-mode',
   agent: 'codex-session.agent',
   launchHistory: 'codex-session.launch-history',
   palette: 'codex-session.palette.v2',
@@ -74,6 +78,7 @@ const agentConfig = {
   pi: { name: 'Pi', supportsArchive: false },
 };
 
+let homeDir = '';
 let enabledAgents = ['codex', 'agy', 'pi'];
 let agentStates = {
   codex: { id: 'codex', name: 'Codex', installed: true, installCommand: 'npm install -g @openai/codex', docsUrl: '' },
@@ -96,10 +101,15 @@ let currentPalette = 'orange';
 let currentTheme = 'system';
 let launchHistory = [];
 let savedTerminal = '';
+let savedITermMode = '';
 try {
   savedTerminal = localStorage.getItem(KEYS.terminal) || '';
   if (savedTerminal === 'terminal' || savedTerminal === 'iterm2') {
     terminal.value = savedTerminal;
+  }
+  savedITermMode = localStorage.getItem(KEYS.itermMode) || '';
+  if (['window', 'tab', 'by-directory'].includes(savedITermMode)) {
+    itermModeSelect.value = savedITermMode;
   }
   const savedAgent = localStorage.getItem(KEYS.agent);
   if (savedAgent && agentConfig[savedAgent]) currentAgent = savedAgent;
@@ -171,7 +181,7 @@ function syncAgentUI() {
     currentAgent = enabledAgents[0];
   }
   const cfg = activeAgent();
-  document.title = `${cfg.name} · Agent Sessions`;
+  document.title = `${cfg.name} · Agent CLI Sessions`;
   const tabMap = { codex: [agentCodex, badgeCodex], agy: [agentAgy, badgeAgy], pi: [agentPi, badgePi] };
   for (const [id, [btn, badge]] of Object.entries(tabMap)) {
     const enabled = enabledAgents.includes(id);
@@ -197,6 +207,25 @@ function element(tag, text = '', className = '') {
 
 function directoryName(path) {
   return path ? (path.split(/[\\/]/).filter(Boolean).at(-1) || path) : '未知目录';
+}
+
+function formatPath(path) {
+  if (!path) return '未知目录';
+  if (!homeDir) return path;
+  if (path === homeDir) return '~';
+  if (path.startsWith(homeDir + '/')) return '~' + path.slice(homeDir.length);
+  if (path.startsWith(homeDir + '\\')) return '~' + path.slice(homeDir.length);
+  return path;
+}
+
+async function copyPathText(path) {
+  if (!path) return;
+  try {
+    await navigator.clipboard.writeText(path);
+    showToast('已复制路径');
+  } catch {
+    showToast('复制路径失败', true);
+  }
 }
 
 function terminalName() {
@@ -290,7 +319,10 @@ function openDirectory(path, isAvailable = true) {
   agentLaunchers.hidden = !path || !isAvailable;
   directoryActionStatus.textContent = '';
   byID('directory-title').textContent = directoryName(path);
-  byID('directory-path').textContent = path || '未知目录';
+  const pathNode = byID('directory-path');
+  pathNode.textContent = formatPath(path);
+  pathNode.title = path || '';
+  directoryCopyPath.hidden = !path;
   directoryDialog.showModal();
   render();
   syncCodexLogos();
@@ -348,11 +380,22 @@ function renderConfiguredControls() {
   syncCodexLogos();
 }
 
+function syncITermModeVisibility() {
+  itermModeSection.hidden = terminal.value !== 'iterm2';
+}
+
+function currentITermMode() {
+  return terminal.value === 'iterm2' ? (itermModeSelect.value || 'window') : 'window';
+}
+
 async function loadAppConfig() {
   try {
     const response = await fetch('/api/config', { cache: 'no-store' });
     if (!response.ok) return;
     const data = await response.json();
+    if (typeof data?.homeDir === 'string') {
+      homeDir = data.homeDir;
+    }
     if (data?.platform === 'windows') {
       const kbd = document.querySelector('.search-kbd');
       if (kbd) kbd.textContent = 'Ctrl+K';
@@ -368,6 +411,10 @@ async function loadAppConfig() {
         terminal.value = data.terminals[0].id;
       }
     }
+    if (!savedITermMode && ['window', 'tab', 'by-directory'].includes(data?.itermMode)) {
+      itermModeSelect.value = data.itermMode;
+    }
+    syncITermModeVisibility();
     if (Array.isArray(data?.agents) && data.agents.length > 0) {
       enabledAgents = data.agents.map(a => a.id);
       const nextStates = {};
@@ -396,8 +443,8 @@ function directoryCard(cwd, items) {
   card.dataset.cwd = cwd;
 
   const head = element('div', '', 'dir-card-head');
-  const icon = element('span', '', 'dir-icon');
-  icon.append(byID('folder-icon').content.cloneNode(true));
+  const countBadge = element('span', String(items.length), 'dir-count-badge');
+  countBadge.title = `${items.length} 个会话`;
   const stats = element('div', '', 'dir-card-stats');
   if (!hasQuick) {
     stats.append(element('span', '目录失效', 'dir-unavailable-tag'));
@@ -406,20 +453,31 @@ function directoryCard(cwd, items) {
     t.title = dates.format(new Date(latest.updatedAt * 1000));
     stats.append(t);
   }
-  stats.append(element('span', `${items.length} 个会话`, 'dir-count-pill'));
-  head.append(icon, stats);
+  head.append(countBadge, stats);
 
   const titleBlock = element('div', '', 'dir-title-block');
   titleBlock.append(element('div', directoryName(cwd), 'dir-name'));
-  const pathEl = element('code', cwd || '未知目录', 'dir-path');
+  const pathRow = element('div', '', 'dir-path-row');
+  const pathEl = element('code', formatPath(cwd), 'dir-path');
   pathEl.title = cwd || '';
-  titleBlock.append(pathEl);
+  pathRow.append(pathEl);
+  if (cwd) {
+    const copyBtn = element('button', '', 'copy-path-btn');
+    copyBtn.type = 'button';
+    copyBtn.dataset.copyPath = cwd;
+    copyBtn.title = '复制完整路径';
+    copyBtn.setAttribute('aria-label', '复制完整路径');
+    copyBtn.append(byID('copy-icon').content.cloneNode(true));
+    pathRow.append(copyBtn);
+  }
+  titleBlock.append(pathRow);
 
   const foot = element('div', '', 'dir-card-foot');
   const latestEl = element('span', latest ? `最近：${latest.title}` : '', 'dir-latest');
   latestEl.title = latest?.title || '';
   foot.append(latestEl);
 
+  const latestAvailable = items.find(s => s.available);
   if (hasQuick) {
     const quick = element('div', '', 'dir-quick-launch');
     quick.append(element('span', '快速启动', 'quick-label'));
@@ -439,12 +497,52 @@ function directoryCard(cwd, items) {
       }
       btns.append(b);
     }
+    if (latestAvailable) {
+      if (launchers.length > 0) {
+        btns.append(element('span', '', 'quick-sep'));
+      }
+      const resumeBtn = element('button', '', 'quick-btn is-resume');
+      resumeBtn.type = 'button';
+      resumeBtn.dataset.quickResume = latestAvailable.id;
+      resumeBtn.title = `继续最近会话：${latestAvailable.title}`;
+      resumeBtn.setAttribute('aria-label', resumeBtn.title);
+      resumeBtn.append(byID('terminal-icon').content.cloneNode(true));
+      btns.append(resumeBtn);
+    }
     quick.append(btns);
     foot.append(quick);
   }
 
   card.append(head, titleBlock, foot);
   card.addEventListener('click', async event => {
+    const cp = event.target.closest('[data-copy-path]');
+    if (cp) {
+      event.stopPropagation();
+      copyPathText(cp.dataset.copyPath);
+      return;
+    }
+    const qr = event.target.closest('[data-quick-resume]');
+    if (qr && latestAvailable) {
+      event.stopPropagation();
+      qr.disabled = true;
+      const selectedTerminal = terminal.value;
+      const selectedName = terminalName();
+      try {
+        const params = new URLSearchParams({
+          agent: currentAgent,
+          terminal: selectedTerminal,
+          itermMode: currentITermMode(),
+        });
+        const response = await fetch(`/api/sessions/${encodeURIComponent(latestAvailable.id)}/open?${params}`, { method: 'POST' });
+        if (!response.ok) throw new Error((await response.text()).trim());
+        showToast(`已在 ${selectedName} 继续会话`);
+      } catch (err) {
+        showToast(err.message || `无法打开 ${selectedName}`, true);
+      } finally {
+        qr.disabled = false;
+      }
+      return;
+    }
     const qb = event.target.closest('[data-quick-agent]');
     if (qb) {
       event.stopPropagation();
@@ -574,10 +672,10 @@ function sessionRow(session, showPath, selectable = false, relations = null, ren
   main.append(titleEl);
 
   if (renamable) {
-    row.classList.add('is-renamable');
+    titleEl.classList.add('is-renamable');
     titleEl.title = '双击重命名';
-    row.addEventListener('dblclick', event => {
-      if (event.target.closest('button, input, a')) return;
+    titleEl.addEventListener('dblclick', event => {
+      event.stopPropagation();
       startInlineRename(session, titleEl);
     });
   }
@@ -590,7 +688,9 @@ function sessionRow(session, showPath, selectable = false, relations = null, ren
   metaLine.append(srcPill);
 
   if (showPath && session.cwd) {
-    metaLine.append(element('span', session.cwd, 'meta-path'));
+    const p = element('span', formatPath(session.cwd), 'meta-path');
+    p.title = session.cwd;
+    metaLine.append(p);
   }
   if (session.branch) {
     const b = element('span', '', 'meta-pill branch');
@@ -674,7 +774,12 @@ function sessionRow(session, showPath, selectable = false, relations = null, ren
       const selectedTerminal = terminal.value;
       const selectedName = terminalName();
       try {
-        const response = await fetch(`/api/sessions/${encodeURIComponent(session.id)}/open?agent=${encodeURIComponent(currentAgent)}&terminal=${encodeURIComponent(selectedTerminal)}`, { method: 'POST' });
+        const params = new URLSearchParams({
+          agent: currentAgent,
+          terminal: selectedTerminal,
+          itermMode: currentITermMode(),
+        });
+        const response = await fetch(`/api/sessions/${encodeURIComponent(session.id)}/open?${params}`, { method: 'POST' });
         if (!response.ok) throw new Error((await response.text()).trim());
         showToast(`已在 ${selectedName} 继续会话`);
       } catch (error) {
@@ -769,7 +874,7 @@ function render() {
 
   if (directoryDialog.open) {
     const scoped = sessions.filter(session => session.cwd === scope);
-    byID('directory-count').textContent = scoped.length ? `${scoped.length} 个可复用会话（双击可重命名）` : '此目录暂无会话。';
+    byID('directory-count').textContent = scoped.length ? `${scoped.length} 个可复用会话` : '此目录暂无会话。';
     directorySessions.replaceChildren(...scoped.map(session => sessionRow(session, false, false, relations, true)));
   }
 
@@ -1018,15 +1123,28 @@ async function launchRequest(url, payload, signal) {
 }
 
 async function launchAgent(cwd, agent, target) {
-  const result = await launchRequest('/api/agents/start', { cwd, agent, terminal: target });
+  const result = await launchRequest('/api/agents/start', {
+    cwd,
+    agent,
+    terminal: target,
+    itermMode: currentITermMode(),
+  });
   const path = result?.cwd ?? cwd;
   launchHistory = [path, ...launchHistory.filter(entry => entry !== path)].slice(0, 6);
   try { localStorage.setItem(KEYS.launchHistory, JSON.stringify(launchHistory)); } catch {}
 }
 
 async function openFolderInTerminal(cwd) {
-  await launchRequest('/api/directories/open', { cwd, terminal: terminal.value });
+  await launchRequest('/api/directories/open', {
+    cwd,
+    terminal: terminal.value,
+    itermMode: currentITermMode(),
+  });
 }
+
+directoryCopyPath.addEventListener('click', () => {
+  if (scope) copyPathText(scope);
+});
 
 // 目录弹窗内启动工具
 directoryTerminal.addEventListener('click', async () => {
@@ -1282,10 +1400,16 @@ recent.addEventListener('click', () => switchView('recent'));
 archived.addEventListener('click', () => switchView('archived'));
 search.addEventListener('input', render);
 terminal.addEventListener('change', () => {
+  savedTerminal = terminal.value;
   try { localStorage.setItem(KEYS.terminal, terminal.value); } catch {}
+  syncITermModeVisibility();
   for (const btn of document.querySelectorAll('.resume-btn')) {
     btn.title = `在 ${terminalName()} 继续会话`;
   }
+});
+itermModeSelect.addEventListener('change', () => {
+  savedITermMode = itermModeSelect.value;
+  try { localStorage.setItem(KEYS.itermMode, itermModeSelect.value); } catch {}
 });
 refresh.addEventListener('click', () => {
   actionStatus.textContent = '';
@@ -1334,6 +1458,7 @@ installRecheckBtn.addEventListener('click', async () => {
 
 applyAppearance();
 syncAgentUI();
+syncITermModeVisibility();
 renderConfiguredControls();
 render();
 loadAppConfig().then(() => refreshAll());

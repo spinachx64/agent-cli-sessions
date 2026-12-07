@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Agent Sessions</title>
+  <title>Agent CLI Sessions</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
 </head>
@@ -118,7 +119,15 @@
       <div class="modal-head-top">
         <div class="modal-title-wrap">
           <h2 id="directory-title"></h2>
-          <code id="directory-path" class="modal-path"></code>
+          <div class="modal-path-row">
+            <code id="directory-path" class="modal-path"></code>
+            <button id="directory-copy-path" class="copy-path-btn" type="button" title="复制完整路径" aria-label="复制完整路径">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+            </button>
+          </div>
         </div>
         <form method="dialog">
           <button class="ctl-btn icon-only dialog-close" type="submit" autofocus title="关闭" aria-label="关闭">
@@ -231,6 +240,16 @@
         </select>
       </section>
 
+      <section id="iterm-mode-section" class="drawer-section">
+        <label class="drawer-label" for="iterm-mode">iTerm2 打开位置</label>
+        <p class="drawer-desc">控制会话在 iTerm2 中以窗口还是标签页形式打开</p>
+        <select id="iterm-mode" class="ctl-select drawer-select" aria-label="iTerm2 打开位置">
+          <option value="window">新建窗口</option>
+          <option value="tab">当前窗口新标签页</option>
+          <option value="by-directory">按工作目录组织窗口</option>
+        </select>
+      </section>
+
       <section class="drawer-section">
         <span class="drawer-label">配色方案</span>
         <div id="palette-options" class="palette-list" role="group" aria-label="配色方案">
@@ -254,6 +273,12 @@
   <div id="toast-region" class="toast-region" aria-live="polite"></div>
 
   <!-- 图标模板 -->
+  <template id="copy-icon">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+    </svg>
+  </template>
   <template id="folder-icon">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
       <path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"></path>

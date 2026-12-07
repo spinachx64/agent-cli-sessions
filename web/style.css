@@ -385,7 +385,7 @@ code { font-family: var(--font-mono); overflow-wrap: anywhere; }
   box-shadow: var(--shadow-card);
   transform: none;
 }
-.dir-card.is-unavailable .dir-icon {
+.dir-card.is-unavailable .dir-count-badge {
   background: var(--hover);
   color: var(--faint);
   border-color: var(--line);
@@ -393,20 +393,19 @@ code { font-family: var(--font-mono); overflow-wrap: anywhere; }
 .dir-card.is-unavailable .dir-name { color: var(--muted); }
 .dir-card.is-unavailable .dir-path,
 .dir-card.is-unavailable .dir-latest { color: var(--faint); }
-.dir-card.is-unavailable .dir-count-pill { color: var(--muted); background: var(--hover); }
 .dir-unavailable-tag {
   font-size: 11px; color: var(--faint);
   padding: 1px 6px; border-radius: var(--radius-pill);
   border: 1px solid var(--line); white-space: nowrap;
 }
 .dir-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.dir-icon {
-  width: 34px; height: 34px; border-radius: 9px;
-  display: grid; place-items: center; flex: none;
+.dir-count-badge {
+  min-width: 34px; height: 34px; padding: 0 8px; border-radius: 9px;
+  display: inline-grid; place-items: center; flex: none;
   background: var(--accent-soft); color: var(--accent);
   border: 1px solid var(--accent-line);
+  font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums;
 }
-.dir-icon svg { width: 18px; height: 18px; }
 .dir-card-stats { display: flex; align-items: center; gap: 8px; }
 .dir-count-pill {
   font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
@@ -420,10 +419,23 @@ code { font-family: var(--font-mono); overflow-wrap: anywhere; }
   font-size: 15px; font-weight: 650; color: var(--ink); line-height: 1.3;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.dir-path-row {
+  display: flex; align-items: center; gap: 4px; margin-top: 2px; min-width: 0;
+}
 .dir-path {
   font-size: 12px; color: var(--muted); font-family: var(--font-mono);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; margin-top: 2px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0;
 }
+.copy-path-btn {
+  width: 22px; height: 22px; border-radius: 5px; flex: none;
+  display: inline-grid; place-items: center; color: var(--faint);
+  transition: all 120ms;
+}
+.copy-path-btn:hover { background: var(--hover); color: var(--accent); }
+.copy-path-btn svg { width: 13px; height: 13px; display: block; }
+.dir-card .copy-path-btn { opacity: 0; }
+.dir-card:hover .copy-path-btn,
+.dir-card:focus-within .copy-path-btn { opacity: 1; }
 
 .dir-card-foot {
   margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line);
@@ -455,6 +467,14 @@ code { font-family: var(--font-mono); overflow-wrap: anywhere; }
 }
 .quick-btn:hover { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); }
 .quick-btn img { width: 15px; height: 15px; object-fit: contain; display: block; }
+.quick-btn svg { width: 14px; height: 14px; display: block; }
+.quick-sep { width: 1px; height: 16px; background: var(--line-strong); margin: 0 2px; flex: none; }
+.quick-btn.is-resume {
+  background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent);
+}
+.quick-btn.is-resume:hover {
+  background: var(--accent); border-color: var(--accent); color: var(--accent-ink);
+}
 .quick-tag {
   position: absolute; right: -3px; bottom: -3px;
   min-width: 12px; height: 12px; padding: 0 2px; border-radius: var(--radius-pill);
@@ -541,7 +561,7 @@ code { font-family: var(--font-mono); overflow-wrap: anywhere; }
   font-size: 14.5px; font-weight: 600; color: var(--ink);
   overflow-wrap: anywhere; line-height: 1.4;
 }
-.session-row.is-renamable { cursor: text; }
+.session-title.is-renamable { cursor: text; }
 .rename-input {
   width: 100%; height: 30px; padding: 0 8px;
   border-radius: 6px; border: 1px solid var(--accent);
@@ -642,7 +662,8 @@ body:has(dialog[open]) { overflow: hidden; }
 .modal-head-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .modal-title-wrap { min-width: 0; }
 .modal-head h2 { font-size: 17px; font-weight: 650; }
-.modal-path { font-size: 12.5px; color: var(--muted); margin-top: 2px; display: block; }
+.modal-path-row { display: flex; align-items: center; gap: 6px; margin-top: 2px; min-width: 0; }
+.modal-path { font-size: 12.5px; color: var(--muted); }
 
 .launch-strip {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;

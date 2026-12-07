@@ -29,7 +29,8 @@ go run .
 配置项说明：
 
 - `enabledAgents`：启用哪些 CLI 标签（可选值 `"codex"`、`"agy"`、`"pi"`，默认全部启用）。未列出的 CLI 不会加载对应标签；已启用但本机未安装的 CLI 在打开标签时会直接展示安装命令。
-- `defaultTerminal`：默认打开的终端应用（`"iterm2"` 或 `"terminal"`，默认 `"iterm2"`）；在网页设置栏切换后会由浏览器本地记忆覆盖。
+- `defaultTerminal`：默认打开的终端应用（macOS：`"iterm2"` / `"terminal"`；Windows：`"wt"` / `"powershell"` / `"cmd"`）；在网页设置栏切换后会由浏览器本地记忆覆盖。
+- `itermMode`：macOS 使用 iTerm2 时的打开位置，可选 `"window"`（新建窗口，默认）、`"tab"`（当前窗口新标签页）、`"by-directory"`（按工作目录组织窗口，同一目录复用同一窗口新开标签页）。
 - `launchers`：目录卡片悬停快捷启动、目录弹窗与「新目录启动」中的 Agent 启动按钮列表，每项指定 `command`（会在交互式 zsh 中展开，可直接填写本机 alias）。未配置的已启用品牌会自动保留默认启动器。
 - `resumeCommands`：继续已有会话时使用的命令或 alias：
   - `codex` / `codexByProvider`：支持按 Codex 会话的 `modelProvider` 映射不同启动命令或 alias。

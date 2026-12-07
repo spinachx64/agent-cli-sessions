@@ -1,6 +1,7 @@
 {
   "enabledAgents": ["codex", "agy", "pi"],
   "defaultTerminal": "iterm2",
+  "itermMode": "window",
   "launchers": [
     {
       "id": "codex",

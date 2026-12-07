@@ -8,18 +8,71 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
+)
+
+var (
+	itermWindowsMu sync.Mutex
+	itermWindows   = map[string]string{}
 )
 
 const openITermScript = `on run argv
 	set resumeCommand to item 1 of argv
+	set openMode to item 2 of argv
+	set targetCwd to item 3 of argv
+	set cachedWinId to item 4 of argv
 	tell application id "com.googlecode.iterm2"
-		create window with default profile command resumeCommand
+		set targetWin to missing value
+		if openMode is "tab" then
+			if (count of windows) > 0 then
+				set targetWin to current window
+			end if
+		else if openMode is "by-directory" then
+			if cachedWinId is not "" then
+				repeat with w in windows
+					if ((id of w) as text) is cachedWinId then
+						set targetWin to w
+						exit repeat
+					end if
+				end repeat
+			end if
+			if targetWin is missing value and targetCwd is not "" then
+				repeat with w in windows
+					repeat with t in tabs of w
+						repeat with s in sessions of t
+							try
+								tell s
+									set sPath to variable named "path"
+								end tell
+								if sPath is targetCwd then
+									set targetWin to w
+									exit repeat
+								end if
+							end try
+						end repeat
+						if targetWin is not missing value then exit repeat
+					end repeat
+					if targetWin is not missing value then exit repeat
+				end repeat
+			end if
+		end if
+		if targetWin is not missing value then
+			tell targetWin
+				create tab with default profile command resumeCommand
+				select
+			end tell
+			set winId to (id of targetWin) as text
+		else
+			set newWin to (create window with default profile command resumeCommand)
+			set winId to (id of newWin) as text
+		end if
 		activate
+		return winId
 	end tell
 end run`
 
-func openTerminal(ctx context.Context, command string, session session, terminal, cwdOverride string) error {
+func openTerminal(ctx context.Context, command string, session session, terminal, itermMode, cwdOverride string) error {
 	cwd := session.CWD
 	if cwdOverride != "" {
 		cwd = cwdOverride
@@ -28,10 +81,10 @@ func openTerminal(ctx context.Context, command string, session session, terminal
 		command = "codex"
 	}
 	fullCommand := buildCommandWithArgs(command, []string{"resume", "-C", cwd, "--", session.ID}, terminal)
-	return launchInTerminal(ctx, terminal, cwd, fullCommand, "", true)
+	return launchInTerminal(ctx, terminal, itermMode, cwd, fullCommand, "", true)
 }
 
-func openAgyTerminal(ctx context.Context, command string, session session, terminal, cwdOverride string) error {
+func openAgyTerminal(ctx context.Context, command string, session session, terminal, itermMode, cwdOverride string) error {
 	cwd := session.CWD
 	if cwdOverride != "" {
 		cwd = cwdOverride
@@ -40,10 +93,10 @@ func openAgyTerminal(ctx context.Context, command string, session session, termi
 		command = "agy"
 	}
 	fullCommand := buildCommandWithArgs(command, []string{"--resume", session.ID}, terminal)
-	return launchInTerminal(ctx, terminal, cwd, fullCommand, "", true)
+	return launchInTerminal(ctx, terminal, itermMode, cwd, fullCommand, "", true)
 }
 
-func openPiTerminal(ctx context.Context, command string, session session, terminal, cwdOverride string) error {
+func openPiTerminal(ctx context.Context, command string, session session, terminal, itermMode, cwdOverride string) error {
 	cwd := session.CWD
 	if cwdOverride != "" {
 		cwd = cwdOverride
@@ -56,10 +109,10 @@ func openPiTerminal(ctx context.Context, command string, session session, termin
 		target = session.ID
 	}
 	fullCommand := buildCommandWithArgs(command, []string{"--session", target}, terminal)
-	return launchInTerminal(ctx, terminal, cwd, fullCommand, "", true)
+	return launchInTerminal(ctx, terminal, itermMode, cwd, fullCommand, "", true)
 }
 
-func openDirectoryTerminal(ctx context.Context, terminal, cwd string) error {
+func openDirectoryTerminal(ctx context.Context, terminal, itermMode, cwd string) error {
 	if runtime.GOOS == "windows" {
 		return launchWindowsTerminal(ctx, terminal, cwd, "")
 	}
@@ -67,10 +120,10 @@ func openDirectoryTerminal(ctx context.Context, terminal, cwd string) error {
 	if !filepath.IsAbs(shell) {
 		shell = "/bin/zsh"
 	}
-	return launchInTerminal(ctx, terminal, cwd, "exec "+shellQuote(shell)+" -il", "", false)
+	return launchInTerminal(ctx, terminal, itermMode, cwd, "exec "+shellQuote(shell)+" -il", "", false)
 }
 
-func launchInTerminal(ctx context.Context, terminal, cwd, command, setup string, interactiveZsh bool) error {
+func launchInTerminal(ctx context.Context, terminal, itermMode, cwd, command, setup string, interactiveZsh bool) error {
 	info, err := os.Stat(cwd)
 	if !filepath.IsAbs(cwd) || err != nil || !info.IsDir() {
 		return fmt.Errorf("working directory is unavailable")
@@ -130,16 +183,32 @@ func launchInTerminal(ctx context.Context, terminal, cwd, command, setup string,
 		_ = os.Remove(path)
 		return err
 	}
+	if !isValidITermMode(itermMode) {
+		itermMode = "window"
+	}
 	var launch *exec.Cmd
 	if terminal == "terminal" {
 		launch = exec.CommandContext(ctx, "/usr/bin/open", "-b", "com.apple.Terminal", path)
 	} else {
-		launch = exec.CommandContext(ctx, "/usr/bin/osascript", "-e", openITermScript, "--", "/bin/sh "+path)
+		cachedWinID := ""
+		if itermMode == "by-directory" {
+			itermWindowsMu.Lock()
+			cachedWinID = itermWindows[cwd]
+			itermWindowsMu.Unlock()
+		}
+		launch = exec.CommandContext(ctx, "/usr/bin/osascript", "-e", openITermScript, "--", "/bin/sh "+path, itermMode, cwd, cachedWinID)
 	}
 	output, err := launch.CombinedOutput()
 	if err != nil {
 		_ = os.Remove(path)
 		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(output)))
+	}
+	if terminal == "iterm2" && itermMode == "by-directory" {
+		if winID := strings.TrimSpace(string(output)); winID != "" {
+			itermWindowsMu.Lock()
+			itermWindows[cwd] = winID
+			itermWindowsMu.Unlock()
+		}
 	}
 	time.AfterFunc(time.Minute, func() { _ = os.Remove(path) })
 	return nil

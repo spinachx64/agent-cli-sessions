@@ -35,6 +35,7 @@ type favoriteDir struct {
 type appConfig struct {
 	EnabledAgents       []string             `json:"enabledAgents,omitempty"`
 	DefaultTerminal     string               `json:"defaultTerminal,omitempty"`
+	ITermMode           string               `json:"itermMode,omitempty"`
 	Launchers           []launcherConfig     `json:"launchers"`
 	ResumeCommands      resumeCommandsConfig `json:"resumeCommands"`
 	FavoriteDirectories []favoriteDir        `json:"favoriteDirectories"`
@@ -63,9 +64,11 @@ type terminalOption struct {
 
 type publicConfig struct {
 	Platform            string             `json:"platform"`
+	HomeDir             string             `json:"homeDir,omitempty"`
 	Agents              []agentStatus      `json:"agents"`
 	Terminals           []terminalOption   `json:"terminals"`
 	DefaultTerminal     string             `json:"defaultTerminal"`
+	ITermMode           string             `json:"itermMode"`
 	Launchers           []publicLauncher   `json:"launchers"`
 	FavoriteDirectories []favoriteDir      `json:"favoriteDirectories"`
 }
@@ -130,10 +133,15 @@ func platformDefaultTerminal() string {
 	return "iterm2"
 }
 
+func isValidITermMode(mode string) bool {
+	return mode == "window" || mode == "tab" || mode == "by-directory"
+}
+
 func defaultAppConfig() appConfig {
 	return appConfig{
 		EnabledAgents:   append([]string(nil), allSupportedAgents...),
 		DefaultTerminal: platformDefaultTerminal(),
+		ITermMode:       "window",
 		Launchers: []launcherConfig{
 			{ID: "codex", Label: "Codex", Sub: "codex", Brand: "codex", Command: "codex"},
 			{ID: "agy", Label: "Antigravity", Sub: "agy", Brand: "agy", Command: "agy"},
@@ -185,6 +193,9 @@ func loadAppConfig(explicitPath string) (appConfig, string, error) {
 
 	if t := strings.ToLower(strings.TrimSpace(userCfg.DefaultTerminal)); isValidTerminal(t) {
 		cfg.DefaultTerminal = t
+	}
+	if m := strings.ToLower(strings.TrimSpace(userCfg.ITermMode)); isValidITermMode(m) {
+		cfg.ITermMode = m
 	}
 	if userCfg.EnabledAgents != nil {
 		enabled := make([]string, 0, len(userCfg.EnabledAgents))
@@ -322,11 +333,14 @@ func (c appConfig) toPublic(binaries map[string]string) publicConfig {
 	if favs == nil {
 		favs = []favoriteDir{}
 	}
+	homeDir, _ := os.UserHomeDir()
 	return publicConfig{
 		Platform:            runtime.GOOS,
+		HomeDir:             homeDir,
 		Agents:              agents,
 		Terminals:           supportedTerminals(),
 		DefaultTerminal:     c.DefaultTerminal,
+		ITermMode:           c.ITermMode,
 		Launchers:           launchers,
 		FavoriteDirectories: favs,
 	}
