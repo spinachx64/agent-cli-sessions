@@ -1,27 +1,40 @@
-# Codex 会话面板
+# Agent CLI Sessions
 
-Go 实现的本地会话面板。默认按工作目录显示卡片，点击卡片弹出该目录的会话列表。切换到「时间倒序」可跨目录按最后更新时间查看会话。支持按名称、完整路径、分支或会话 ID 搜索。
+Go 实现的本地 Agent CLI 会话面板，支持 **Codex**、**Antigravity (`agy`)** 与 **Pi (`pi`)** 会话的目录化浏览、快速恢复、按需预览与管理。
 
-会话行优先显示 Codex 保存的名称，并在底部标出其他供应商的名称。
-
-点击会话行的眼睛图标，可展开最近几轮的用户消息和 Codex 回复。长消息会截断，预览通过 App Server 读取已保存的历史。
-
-目录弹窗顶部的 Agent 图标可以在当前目录新建会话。Codex 图标提供 `codex1` 和 `codex7`，`pi` 与 `agy1` 可以直接启动。启动使用右上角选择的终端，面板列表读取 Codex 历史。
-
-「工作目录」页右侧的「新目录启动」支持输入路径、从最近使用的目录选择，或通过 macOS 文件夹选择器浏览。选好目录后点击 Agent 即可启动。面板在当前浏览器记住最近启动的目录。
+默认以工作目录卡片组织会话，点击卡片可查看并继续该目录的会话，或在同一目录直接切换其他 Agent 启动新会话。同时支持「时间倒序」与「已归档」列表视图、多选批量归档/删除、全文搜索（`⌘K` / `/`）与多套浅色/深色配色方案。
 
 ## 启动
 
-需要 Go 1.22+ 和支持 `thread/list` 的 Codex CLI。在本目录执行：
+需要 Go 1.22+。在本目录执行：
 
 ```sh
 go run .
 ```
 
-打开终端打印的地址，默认为 `http://127.0.0.1:8787`。端口被占用时可运行 `go run . -port 0` 自动选择空闲端口，或用 `-codex /path/to/codex` 指定 CLI。按 Ctrl+C 停止服务。
+打开终端打印的地址，默认为 `http://127.0.0.1:8787`。常用启动参数：
 
-macOS 上可以在右上角选择 iTerm2 或系统自带的 Terminal.app，选择保存在当前浏览器。点击会话的打开按钮会在所选终端、原工作目录恢复会话。`openai` 会话沿用本机 `codex1` 的代理设置，在交互式 zsh 中执行 `p_on` 后启动。`company` 会话使用 `--profile company`。首次使用 iTerm2 时，macOS 可能要求允许启动服务的终端控制 iTerm2。目录不可用的会话仍会显示。
+- `-port 0`：自动选择空闲端口
+- `-codex /path/to/codex`：指定 Codex CLI 路径（用于读取会话列表与预览）
+- `-agy /path/to/agy`：指定 Antigravity CLI 路径（用于删除会话）
+- `-config /path/to/config.json`：指定自定义配置文件路径
 
-会话行右侧的图标按钮提供归档和删除。「已归档」视图可以取消归档。删除会永久移除会话及其派生子会话，执行前需要确认。
+## 自定义配置（可选）
 
-面板通过本机 Codex App Server 读取和管理交互式 CLI 会话，因此会继承启动时的 Codex 环境。Web 服务仅监听 IPv4 回环地址。前端资源嵌入 Go 程序，可用 `go build .` 构建单个可执行文件。
+不提供配置文件时，面板使用通用的默认命令（`codex`、`agy`、`pi`）。如需自定义本机 shell alias（例如带代理、`--yolo` 或多 profile 的别名）与常用目录，可将 [config.example.json](config.example.json) 复制为以下任一路径：
+
+1. `./config.json`（已被 `.gitignore` 忽略）
+2. `~/.config/agent-cli-sessions/config.json`
+
+配置项说明：
+
+- `launchers`：目录卡片悬停快捷启动、目录弹窗与「新目录启动」中的 Agent 启动按钮列表，每项指定 `command`（会在交互式 zsh 中展开，可直接填写本机 alias）。
+- `resumeCommands`：继续已有会话时使用的命令或 alias：
+  - `codex` / `codexByProvider`：支持按 Codex 会话的 `modelProvider` 映射不同启动命令或 alias。
+  - `agy` / `pi`：Antigravity 与 Pi 恢复会话时使用的命令或 alias。
+- `favoriteDirectories`：「新目录启动」弹窗中的常用目录快捷标签。
+
+## 说明
+
+- macOS 上可在右上角设置侧边栏中切换 iTerm2 或系统默认终端，以及配色方案与明暗模式。
+- Web 服务仅监听 IPv4 回环地址 `127.0.0.1`。前端静态资源通过 `embed` 打包进单个可执行文件，可用 `go build .` 直接构建。

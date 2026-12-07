@@ -17,9 +17,10 @@ type session struct {
 	Provider   string `json:"provider"`
 	Source     string `json:"source"`
 	Originator string `json:"originator,omitempty"`
-	ID         string `json:"id"`
-	ParentID   string `json:"parentId,omitempty"`
-	Title      string `json:"title"`
+	ID           string `json:"id"`
+	ParentID     string `json:"parentId,omitempty"`
+	ForkedFromID string `json:"forkedFromId,omitempty"`
+	Title        string `json:"title"`
 	CWD        string `json:"cwd"`
 	Branch     string `json:"branch"`
 	CreatedAt  int64  `json:"createdAt,omitempty"`
@@ -36,6 +37,7 @@ type thread struct {
 	Originator     string          `json:"originator"`
 	ID             string          `json:"id"`
 	ParentThreadID string          `json:"parentThreadId"`
+	ForkedFromID   string          `json:"forkedFromId"`
 	Name           string          `json:"name"`
 	Preview        string          `json:"preview"`
 	CWD            string          `json:"cwd"`
@@ -202,10 +204,15 @@ func readSessions(client *rpcClient, archived bool) ([]session, error) {
 				canResume = err == nil && info.IsDir()
 				available[thread.CWD] = canResume
 			}
+			parentID := strings.TrimSpace(thread.ParentThreadID)
+			if parentID == "" {
+				parentID = parseSubagentParentID(thread.Source)
+			}
 			statusType := strings.ToLower(strings.TrimSpace(thread.Status.Type))
 			running := statusType != "" && statusType != "notloaded" && statusType != "idle" && statusType != "stopped"
 			entry := session{
-				Agent: "codex", ID: thread.ID, ParentID: strings.TrimSpace(thread.ParentThreadID),
+				Agent: "codex", ID: thread.ID, ParentID: parentID,
+				ForkedFromID: strings.TrimSpace(thread.ForkedFromID),
 				Title: title, CWD: thread.CWD, Branch: thread.GitInfo.Branch,
 				CreatedAt: thread.CreatedAt, UpdatedAt: updated, Provider: thread.ModelProvider,
 				Source: parseSource(thread.Source), Originator: strings.TrimSpace(thread.Originator),
@@ -271,4 +278,43 @@ func parseSource(raw json.RawMessage) string {
 		}
 	}
 	return "subAgent"
+}
+
+func parseSubagentParentID(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var nested map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &nested); err != nil {
+		return ""
+	}
+	subRaw, ok := nested["subAgent"]
+	if !ok {
+		subRaw, ok = nested["subagent"]
+	}
+	if !ok {
+		return ""
+	}
+	var subObj map[string]json.RawMessage
+	if err := json.Unmarshal(subRaw, &subObj); err != nil {
+		return ""
+	}
+	spawnRaw, ok := subObj["thread_spawn"]
+	if !ok {
+		spawnRaw, ok = subObj["threadSpawn"]
+	}
+	if !ok {
+		return ""
+	}
+	var spawn struct {
+		ParentThreadID      string `json:"parent_thread_id"`
+		ParentThreadIDCamel string `json:"parentThreadId"`
+	}
+	if err := json.Unmarshal(spawnRaw, &spawn); err != nil {
+		return ""
+	}
+	if spawn.ParentThreadID != "" {
+		return strings.TrimSpace(spawn.ParentThreadID)
+	}
+	return strings.TrimSpace(spawn.ParentThreadIDCamel)
 }

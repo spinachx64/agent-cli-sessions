@@ -1,0 +1,198 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+type launcherConfig struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Sub     string `json:"sub,omitempty"`
+	Brand   string `json:"brand"` // codex | agy | pi
+	Tag     string `json:"tag,omitempty"`
+	Command string `json:"command"`
+}
+
+type resumeCommandsConfig struct {
+	Codex           string            `json:"codex,omitempty"`
+	CodexByProvider map[string]string `json:"codexByProvider,omitempty"`
+	Agy             string            `json:"agy,omitempty"`
+	Pi              string            `json:"pi,omitempty"`
+}
+
+type favoriteDir struct {
+	Label string `json:"label"`
+	Path  string `json:"path"`
+}
+
+type appConfig struct {
+	Launchers           []launcherConfig     `json:"launchers"`
+	ResumeCommands      resumeCommandsConfig `json:"resumeCommands"`
+	FavoriteDirectories []favoriteDir        `json:"favoriteDirectories"`
+}
+
+type publicLauncher struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Sub   string `json:"sub,omitempty"`
+	Brand string `json:"brand"`
+	Tag   string `json:"tag,omitempty"`
+}
+
+type publicConfig struct {
+	Launchers           []publicLauncher `json:"launchers"`
+	FavoriteDirectories []favoriteDir    `json:"favoriteDirectories"`
+}
+
+func defaultAppConfig() appConfig {
+	return appConfig{
+		Launchers: []launcherConfig{
+			{ID: "codex", Label: "Codex", Sub: "codex", Brand: "codex", Command: "codex"},
+			{ID: "agy", Label: "Antigravity", Sub: "agy", Brand: "agy", Command: "agy"},
+			{ID: "pi", Label: "Pi", Sub: "pi", Brand: "pi", Command: "pi"},
+		},
+		ResumeCommands: resumeCommandsConfig{
+			Codex:           "codex",
+			CodexByProvider: map[string]string{},
+			Agy:             "agy",
+			Pi:              "pi",
+		},
+		FavoriteDirectories: []favoriteDir{},
+	}
+}
+
+func loadAppConfig(explicitPath string) (appConfig, string, error) {
+	cfg := defaultAppConfig()
+	path := strings.TrimSpace(explicitPath)
+	if path == "" {
+		candidates := []string{"config.json"}
+		if home, err := os.UserHomeDir(); err == nil {
+			candidates = append(candidates, filepath.Join(home, ".config", "agent-cli-sessions", "config.json"))
+		}
+		for _, candidate := range candidates {
+			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+				path = candidate
+				break
+			}
+		}
+	}
+	if path == "" {
+		return cfg, "", nil
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if explicitPath == "" && errors.Is(err, os.ErrNotExist) {
+			return cfg, "", nil
+		}
+		return cfg, "", fmt.Errorf("read config %s: %w", path, err)
+	}
+	var userCfg appConfig
+	if err := json.Unmarshal(raw, &userCfg); err != nil {
+		return cfg, "", fmt.Errorf("parse config %s: %w", path, err)
+	}
+
+	if len(userCfg.Launchers) > 0 {
+		valid := make([]launcherConfig, 0, len(userCfg.Launchers)+len(cfg.Launchers))
+		seen := make(map[string]bool)
+		configuredBrands := make(map[string]bool)
+		for _, l := range userCfg.Launchers {
+			l.ID = strings.TrimSpace(l.ID)
+			l.Label = strings.TrimSpace(l.Label)
+			l.Command = strings.TrimSpace(l.Command)
+			if l.ID == "" || l.Command == "" || seen[l.ID] {
+				continue
+			}
+			if l.Label == "" {
+				l.Label = l.ID
+			}
+			seen[l.ID] = true
+			if l.Brand != "" {
+				configuredBrands[l.Brand] = true
+			}
+			valid = append(valid, l)
+		}
+		for _, def := range cfg.Launchers {
+			if !configuredBrands[def.Brand] && !seen[def.ID] {
+				valid = append(valid, def)
+			}
+		}
+		if len(valid) > 0 {
+			cfg.Launchers = valid
+		}
+	}
+
+	if cmd := strings.TrimSpace(userCfg.ResumeCommands.Codex); cmd != "" {
+		cfg.ResumeCommands.Codex = cmd
+	}
+	if len(userCfg.ResumeCommands.CodexByProvider) > 0 {
+		cfg.ResumeCommands.CodexByProvider = make(map[string]string, len(userCfg.ResumeCommands.CodexByProvider))
+		for k, v := range userCfg.ResumeCommands.CodexByProvider {
+			if k = strings.TrimSpace(k); k != "" && strings.TrimSpace(v) != "" {
+				cfg.ResumeCommands.CodexByProvider[k] = strings.TrimSpace(v)
+			}
+		}
+	}
+	if cmd := strings.TrimSpace(userCfg.ResumeCommands.Agy); cmd != "" {
+		cfg.ResumeCommands.Agy = cmd
+	}
+	if cmd := strings.TrimSpace(userCfg.ResumeCommands.Pi); cmd != "" {
+		cfg.ResumeCommands.Pi = cmd
+	}
+
+	if userCfg.FavoriteDirectories != nil {
+		favs := make([]favoriteDir, 0, len(userCfg.FavoriteDirectories))
+		for _, f := range userCfg.FavoriteDirectories {
+			f.Path = strings.TrimSpace(f.Path)
+			f.Label = strings.TrimSpace(f.Label)
+			if f.Path == "" {
+				continue
+			}
+			if f.Label == "" {
+				f.Label = filepath.Base(f.Path)
+			}
+			favs = append(favs, f)
+		}
+		cfg.FavoriteDirectories = favs
+	}
+
+	return cfg, path, nil
+}
+
+func (c appConfig) toPublic() publicConfig {
+	launchers := make([]publicLauncher, 0, len(c.Launchers))
+	for _, l := range c.Launchers {
+		launchers = append(launchers, publicLauncher{
+			ID: l.ID, Label: l.Label, Sub: l.Sub, Brand: l.Brand, Tag: l.Tag,
+		})
+	}
+	favs := c.FavoriteDirectories
+	if favs == nil {
+		favs = []favoriteDir{}
+	}
+	return publicConfig{Launchers: launchers, FavoriteDirectories: favs}
+}
+
+func (c appConfig) findLauncher(id string) (launcherConfig, bool) {
+	for _, l := range c.Launchers {
+		if l.ID == id {
+			return l, true
+		}
+	}
+	return launcherConfig{}, false
+}
+
+func (c appConfig) codexResumeCommand(provider string) string {
+	if cmd, ok := c.ResumeCommands.CodexByProvider[provider]; ok && cmd != "" {
+		return cmd
+	}
+	if c.ResumeCommands.Codex != "" {
+		return c.ResumeCommands.Codex
+	}
+	return "codex"
+}

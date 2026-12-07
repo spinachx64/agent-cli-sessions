@@ -24,17 +24,27 @@ const status = byID('status');
 const actionStatus = byID('action-status');
 const directories = byID('directories');
 const listSurface = byID('list-surface');
+const bulkBar = byID('bulk-bar');
+const bulkSelectAll = byID('bulk-select-all');
+const bulkSelectLabel = byID('bulk-select-label');
+const bulkActions = byID('bulk-actions');
+const bulkArchiveBtn = byID('bulk-archive-btn');
+const bulkDeleteBtn = byID('bulk-delete-btn');
+const bulkClearBtn = byID('bulk-clear-btn');
 const list = byID('sessions');
 const directoryDialog = byID('directory-dialog');
 const directorySessions = byID('directory-sessions');
 const directoryActionStatus = byID('directory-action-status');
 const directoryTerminal = byID('directory-terminal');
+const directoryLauncherItems = byID('directory-launcher-items');
 const agentLaunchers = byID('agent-launchers');
 const launchDialog = byID('launch-dialog');
 const launchForm = byID('launch-form');
 const launchPath = byID('launch-path');
 const launchStatus = byID('launch-status');
 const launchBrowse = byID('launch-browse');
+const launchFavoritesWrap = byID('launch-favorites-wrap');
+const launchAgentGrid = byID('launch-agent-grid');
 const launchDirectoryTerminal = byID('launch-directory-terminal');
 const confirmDialog = byID('confirm-dialog');
 const confirmMessage = byID('confirm-message');
@@ -56,13 +66,12 @@ const agentConfig = {
   pi: { name: 'Pi', supportsArchive: false },
 };
 
-const favoriteDirectories = [
-  { label: 't7', path: '/Volumes/T7-Shield' },
-  { label: 'zh-code', path: '/Users/spinach/Documents/code' },
-  { label: 'dc', path: '/Users/spinach/Documents' },
-  { label: 'agent-base', path: '/Users/spinach/Desktop/agent' },
-  { label: 'repo', path: '/Volumes/T7-Shield/repo' },
+let launchers = [
+  { id: 'codex', label: 'Codex', sub: 'codex', brand: 'codex', tag: '' },
+  { id: 'agy', label: 'Antigravity', sub: 'agy', brand: 'agy', tag: '' },
+  { id: 'pi', label: 'Pi', sub: 'pi', brand: 'pi', tag: '' },
 ];
+let favoriteDirectories = [];
 
 const dates = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
 const shortTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
@@ -99,6 +108,8 @@ let startingAgent = false;
 let browsingDirectory = null;
 let submittingLaunch = false;
 let pendingDelete = null;
+const selectedIds = new Set();
+let visibleListSessions = [];
 
 function activeAgent() {
   return agentConfig[currentAgent] || agentConfig.codex;
@@ -254,6 +265,74 @@ function openDirectory(path, isAvailable = true) {
   syncCodexLogos();
 }
 
+function createBrandLogo(brand) {
+  const img = element('img');
+  img.alt = '';
+  if (brand === 'codex') {
+    img.className = 'codex-logo';
+    img.src = isDarkMode() ? '/brands/codex-dark.png' : '/brands/codex-light.png';
+  } else if (brand === 'agy') {
+    img.src = '/brands/antigravity.svg';
+  } else if (brand === 'pi') {
+    img.src = '/brands/pi.svg';
+  } else {
+    return null;
+  }
+  return img;
+}
+
+function renderConfiguredControls() {
+  // 目录弹窗顶部启动条
+  directoryLauncherItems.replaceChildren(...launchers.map(l => {
+    const btn = element('button', '', 'launch-chip');
+    btn.type = 'button';
+    btn.dataset.agent = l.id;
+    btn.title = l.sub ? `启动 ${l.label}（${l.sub}）` : `启动 ${l.label}`;
+    const logo = createBrandLogo(l.brand);
+    if (logo) btn.append(logo);
+    btn.append(element('span', l.label));
+    if (l.sub && l.sub !== l.label) btn.append(element('span', l.sub, 'chip-sub'));
+    return btn;
+  }));
+
+  // 新目录启动弹窗 Agent 网格
+  launchAgentGrid.replaceChildren(...launchers.map(l => {
+    const btn = element('button', '', 'agent-tile');
+    btn.type = 'button';
+    btn.dataset.chooseAgent = l.id;
+    const logo = createBrandLogo(l.brand);
+    if (logo) btn.append(logo);
+    const info = element('div');
+    info.append(element('strong', l.label));
+    if (l.sub) info.append(element('span', l.sub));
+    btn.append(info);
+    return btn;
+  }));
+
+  // 常用目录
+  launchFavoritesWrap.hidden = favoriteDirectories.length === 0;
+  byID('launch-favorites').replaceChildren(
+    ...favoriteDirectories.map(({ label, path }) => directoryShortcut(label, path)),
+  );
+  syncCodexLogos();
+}
+
+async function loadAppConfig() {
+  try {
+    const response = await fetch('/api/config', { cache: 'no-store' });
+    if (!response.ok) return;
+    const data = await response.json();
+    if (Array.isArray(data?.launchers) && data.launchers.length > 0) {
+      launchers = data.launchers;
+    }
+    if (Array.isArray(data?.favoriteDirectories)) {
+      favoriteDirectories = data.favoriteDirectories;
+    }
+  } catch {}
+  renderConfiguredControls();
+  render();
+}
+
 function directoryCard(cwd, items) {
   const latest = items[0];
   const hasQuick = Boolean(cwd && items.some(s => s.available));
@@ -292,29 +371,16 @@ function directoryCard(cwd, items) {
     const quick = element('div', '', 'dir-quick-launch');
     quick.append(element('span', '快速启动', 'quick-label'));
     const btns = element('div', '', 'quick-btns');
-    const quickAgents = [
-      { id: 'codex1', tip: 'codex1（openai）', logo: 'codex', tag: '1' },
-      { id: 'codex7', tip: 'codex7（company）', logo: 'codex', tag: '7' },
-      { id: 'agy1', tip: 'agy1（Antigravity）', logo: '/brands/antigravity.svg', tag: '' },
-      { id: 'pi', tip: 'pi（Pi）', logo: '/brands/pi.svg', tag: '' },
-    ];
-    for (const qa of quickAgents) {
+    for (const qa of launchers) {
       const b = element('button', '', 'quick-btn');
       b.type = 'button';
       b.dataset.quickAgent = qa.id;
-      b.title = `在 ${directoryName(cwd)} 启动 ${qa.tip}`;
+      const tip = qa.sub ? `${qa.label}（${qa.sub}）` : qa.label;
+      b.title = `在 ${directoryName(cwd)} 启动 ${tip}`;
       b.setAttribute('aria-label', b.title);
-      if (qa.logo === 'codex') {
-        const img = element('img', '', 'codex-logo');
-        img.src = isDarkMode() ? '/brands/codex-dark.png' : '/brands/codex-light.png';
-        img.alt = '';
-        b.append(img);
-      } else if (qa.logo) {
-        const img = element('img');
-        img.src = qa.logo;
-        img.alt = '';
-        b.append(img);
-      }
+      const logo = createBrandLogo(qa.brand);
+      if (logo) b.append(logo);
+      else b.append(element('span', qa.label.slice(0, 2)));
       if (qa.tag) {
         b.append(element('span', qa.tag, `quick-tag${qa.tag === '7' ? ' is-vendor' : ''}`));
       }
@@ -402,9 +468,53 @@ function sessionPreview(session) {
   return { button, panel };
 }
 
-function sessionRow(session, showPath) {
-  const li = element('li', '', 'session-item');
+function buildRelationMaps(sessions) {
+  const byId = new Map();
+  const childCount = new Map();
+  for (const s of sessions) byId.set(s.id, s);
+  for (const s of sessions) {
+    const ref = s.forkedFromId || s.parentId;
+    if (ref) childCount.set(ref, (childCount.get(ref) || 0) + 1);
+  }
+  return { byId, childCount };
+}
+
+function focusRelatedSessions(parentId) {
+  if (directoryDialog.open) directoryDialog.close();
+  if (view === 'directory') view = 'recent';
+  search.value = parentId;
+  render();
+  search.focus();
+}
+
+function sessionRow(session, showPath, selectable = false, relations = null) {
+  const isSelected = selectable && selectedIds.has(session.id);
+  const parentRef = session.forkedFromId || session.parentId || '';
+  const isDerived = Boolean(parentRef) || (session.source || '').startsWith('subAgent');
+  const li = element('li', '', `session-item${isSelected ? ' is-selected' : ''}${isDerived ? ' is-derived' : ''}`);
   const row = element('div', '', 'session-row');
+
+  if (selectable) {
+    row.classList.add('is-selectable');
+    const checkbox = element('input', '', 'row-checkbox');
+    checkbox.type = 'checkbox';
+    checkbox.checked = isSelected;
+    checkbox.setAttribute('aria-label', `选择会话 ${session.title}`);
+    const setChecked = checked => {
+      checkbox.checked = checked;
+      if (checked) selectedIds.add(session.id);
+      else selectedIds.delete(session.id);
+      li.classList.toggle('is-selected', checked);
+      updateBulkBar();
+    };
+    checkbox.addEventListener('change', () => setChecked(checkbox.checked));
+    row.addEventListener('click', event => {
+      if (event.target.closest('button, input, a')) return;
+      if (window.getSelection()?.toString()) return;
+      setChecked(!checkbox.checked);
+    });
+    row.append(checkbox);
+  }
 
   const main = element('div', '', 'session-main');
   main.append(element('div', session.title, 'session-title'));
@@ -426,6 +536,30 @@ function sessionRow(session, showPath) {
   }
   if (session.provider && session.provider !== 'openai') {
     metaLine.append(element('span', session.provider, 'meta-pill vendor'));
+  }
+  if (parentRef) {
+    const parentObj = relations?.byId?.get(parentRef);
+    const shortRef = parentObj ? parentObj.title.slice(0, 18) + (parentObj.title.length > 18 ? '…' : '') : parentRef.slice(0, 8);
+    const prefix = session.forkedFromId ? '派生自' : '子会话 ·';
+    const derivedBtn = element('button', `${prefix} ${shortRef}`, 'meta-pill derived');
+    derivedBtn.type = 'button';
+    derivedBtn.title = `点击筛选关联会话（父会话 ID: ${parentRef}）`;
+    derivedBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      focusRelatedSessions(parentRef);
+    });
+    metaLine.append(derivedBtn);
+  }
+  const kids = relations?.childCount?.get(session.id) || 0;
+  if (kids > 0) {
+    const kidsBtn = element('button', `含 ${kids} 个派生`, 'meta-pill derived');
+    kidsBtn.type = 'button';
+    kidsBtn.title = '点击筛选此会话及其派生子会话';
+    kidsBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      focusRelatedSessions(session.id);
+    });
+    metaLine.append(kidsBtn);
   }
   if (!session.available) {
     metaLine.append(element('span', '目录不可用', 'meta-pill warn'));
@@ -506,10 +640,11 @@ function render() {
   recent.setAttribute('aria-pressed', String(view === 'recent'));
   archived.setAttribute('aria-pressed', String(view === 'archived'));
 
+  const relations = buildRelationMaps(sessions);
   const visible = query
     ? sessions.filter(session => {
         const sm = sourceMeta(session);
-        return [session.title, session.cwd, session.branch, session.id, session.source, session.originator, session.provider, sm.label]
+        return [session.title, session.cwd, session.branch, session.id, session.parentId, session.forkedFromId, session.source, session.originator, session.provider, sm.label]
           .some(value => value && value.toLowerCase().includes(query));
       })
     : sessions;
@@ -526,20 +661,35 @@ function render() {
   directories.hidden = !grouped || !hasData;
   listSurface.hidden = grouped || !hasData;
 
+  const selectable = !grouped && (view === 'recent' || view === 'archived');
+  if (selectable) {
+    const validIds = new Set(visible.map(s => s.id));
+    for (const id of [...selectedIds]) {
+      if (!validIds.has(id)) selectedIds.delete(id);
+    }
+    visibleListSessions = visible;
+  } else {
+    selectedIds.clear();
+    visibleListSessions = [];
+  }
+
   if (grouped) {
     countEl.textContent = groups.size ? `${groups.size} 个目录 · ${visible.length} 个会话` : '';
     directories.replaceChildren(...Array.from(groups, ([cwd, items]) => directoryCard(cwd, items)));
     list.replaceChildren();
+    bulkBar.hidden = true;
   } else {
     countEl.textContent = visible.length ? `${visible.length} 个会话` : '';
-    list.replaceChildren(...visible.map(session => sessionRow(session, true)));
+    list.replaceChildren(...visible.map(session => sessionRow(session, true, selectable, relations)));
     directories.replaceChildren();
+    bulkBar.hidden = !selectable || !hasData;
+    if (selectable && hasData) updateBulkBar();
   }
 
   if (directoryDialog.open) {
     const scoped = sessions.filter(session => session.cwd === scope);
     byID('directory-count').textContent = scoped.length ? `${scoped.length} 个可复用会话` : '此目录暂无会话。';
-    directorySessions.replaceChildren(...scoped.map(session => sessionRow(session, false)));
+    directorySessions.replaceChildren(...scoped.map(session => sessionRow(session, false, false, relations)));
   }
 
   const isLoadingCurrent = loadingCount > 0 && !hasData;
@@ -627,9 +777,68 @@ async function updateSession(session, action, label) {
   }
 }
 
+function updateBulkBar() {
+  const total = visibleListSessions.length;
+  const count = selectedIds.size;
+  bulkSelectAll.checked = total > 0 && count === total;
+  bulkSelectAll.indeterminate = count > 0 && count < total;
+  bulkSelectLabel.textContent = count > 0 ? `已选 ${count} / ${total} 项` : `全选（${total}）`;
+  bulkBar.classList.toggle('is-active', count > 0);
+  bulkActions.hidden = count === 0;
+  const supportsArchive = activeAgent().supportsArchive;
+  bulkArchiveBtn.hidden = !supportsArchive;
+  if (supportsArchive) {
+    bulkArchiveBtn.textContent = view === 'archived' ? `批量取消归档 (${count})` : `批量归档 (${count})`;
+  }
+  bulkDeleteBtn.textContent = `批量删除 (${count})`;
+  bulkArchiveBtn.disabled = loadingCount > 0;
+  bulkDeleteBtn.disabled = loadingCount > 0;
+}
+
+async function runBulkAction(targets, action, label) {
+  if (!targets.length || loadingCount > 0) return;
+  setSyncing(1);
+  updateBulkBar();
+  const isArchivedView = view === 'archived';
+  let succeeded = 0;
+  let failed = 0;
+  let firstError = '';
+  try {
+    for (const session of targets) {
+      try {
+        const response = await fetch(`/api/sessions/${encodeURIComponent(session.id)}/${action}?agent=${encodeURIComponent(currentAgent)}`, { method: 'POST' });
+        if (!response.ok) throw new Error((await response.text()).trim());
+        succeeded++;
+        selectedIds.delete(session.id);
+        if (isArchivedView) {
+          archivedSessions = archivedSessions.filter(item => item.id !== session.id);
+        } else if (activeCache[currentAgent]) {
+          activeCache[currentAgent] = activeCache[currentAgent].filter(item => item.id !== session.id);
+        }
+      } catch (err) {
+        failed++;
+        if (!firstError && err?.message) firstError = err.message;
+      }
+    }
+    render();
+    if (failed === 0) {
+      showToast(`已${label} ${succeeded} 个会话`);
+    } else if (succeeded > 0) {
+      showToast(`已${label} ${succeeded} 个，${failed} 个失败${firstError ? `：${firstError}` : ''}`, true);
+    } else {
+      showToast(firstError || `批量${label}失败`, true);
+    }
+    await loadAgent(currentAgent, isArchivedView, true);
+  } finally {
+    setSyncing(-1);
+    render();
+  }
+}
+
 function switchAgent(next) {
   if (currentAgent === next || !agentConfig[next]) return;
   currentAgent = next;
+  selectedIds.clear();
   try { localStorage.setItem(KEYS.agent, next); } catch {}
   if (directoryDialog.open) directoryDialog.close();
   actionStatus.textContent = '';
@@ -641,6 +850,7 @@ function switchAgent(next) {
 function switchView(next) {
   if (view === next) return;
   view = next;
+  selectedIds.clear();
   actionStatus.textContent = '';
   render();
   if (next === 'archived' && !archivedLoaded) {
@@ -727,10 +937,6 @@ function directoryShortcut(label, path) {
   return button;
 }
 
-byID('launch-favorites').replaceChildren(
-  ...favoriteDirectories.map(({ label, path }) => directoryShortcut(label, path)),
-);
-
 newDirectory.addEventListener('click', () => {
   launchPath.value = launchHistory[0] ?? '';
   launchStatus.textContent = '';
@@ -804,11 +1010,20 @@ launchForm.addEventListener('click', async event => {
   }
 });
 
-function openDeleteConfirm(session) {
-  pendingDelete = session;
-  confirmMessage.textContent = currentAgent === 'codex'
-    ? `永久删除「${session.title}」及其派生子会话？此操作无法撤销。`
-    : `永久删除「${session.title}」？此操作无法撤销。`;
+function openDeleteConfirm(targets) {
+  const listTargets = Array.isArray(targets) ? targets : [targets];
+  if (!listTargets.length) return;
+  pendingDelete = listTargets;
+  if (listTargets.length === 1) {
+    const session = listTargets[0];
+    confirmMessage.textContent = currentAgent === 'codex'
+      ? `永久删除「${session.title}」及其派生子会话？此操作无法撤销。`
+      : `永久删除「${session.title}」？此操作无法撤销。`;
+  } else {
+    confirmMessage.textContent = currentAgent === 'codex'
+      ? `永久删除已选中的 ${listTargets.length} 个会话及其派生子会话？此操作无法撤销。`
+      : `永久删除已选中的 ${listTargets.length} 个会话？此操作无法撤销。`;
+  }
   confirmDialog.showModal();
   confirmCancel.focus();
 }
@@ -825,13 +1040,38 @@ function enableBackdropClose(dialog, canClose = () => true) {
 
 confirmCancel.addEventListener('click', () => confirmDialog.close());
 confirmOk.addEventListener('click', () => {
-  const session = pendingDelete;
+  const targets = pendingDelete;
   pendingDelete = null;
   confirmDialog.close();
-  if (session) updateSession(session, 'delete', '删除');
+  if (!targets || !targets.length) return;
+  if (targets.length === 1) updateSession(targets[0], 'delete', '删除');
+  else runBulkAction(targets, 'delete', '删除');
 });
 confirmDialog.addEventListener('close', () => {
   pendingDelete = null;
+});
+
+bulkSelectAll.addEventListener('change', () => {
+  if (bulkSelectAll.checked) {
+    for (const s of visibleListSessions) selectedIds.add(s.id);
+  } else {
+    selectedIds.clear();
+  }
+  render();
+});
+bulkClearBtn.addEventListener('click', () => {
+  selectedIds.clear();
+  render();
+});
+bulkArchiveBtn.addEventListener('click', () => {
+  const targets = visibleListSessions.filter(s => selectedIds.has(s.id));
+  const action = view === 'archived' ? 'unarchive' : 'archive';
+  const label = view === 'archived' ? '取消归档' : '归档';
+  runBulkAction(targets, action, label);
+});
+bulkDeleteBtn.addEventListener('click', () => {
+  const targets = visibleListSessions.filter(s => selectedIds.has(s.id));
+  openDeleteConfirm(targets);
 });
 
 enableBackdropClose(directoryDialog);
@@ -916,5 +1156,7 @@ document.addEventListener('keydown', event => {
 
 applyAppearance();
 syncAgentUI();
+renderConfiguredControls();
 render();
+loadAppConfig();
 refreshAll();

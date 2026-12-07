@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -11,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -22,8 +24,16 @@ func main() {
 	port := flag.Int("port", 8787, "local HTTP port (0 chooses a free port)")
 	binary := flag.String("codex", "codex", "path to the Codex CLI")
 	agyBinary := flag.String("agy", "agy", "path to the Antigravity CLI")
-	piBinary := flag.String("pi", "pi", "path to the Pi CLI")
+	configPath := flag.String("config", "", "path to optional JSON config file")
 	flag.Parse()
+
+	cfg, loadedConfigPath, err := loadAppConfig(*configPath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if loadedConfigPath != "" {
+		log.Printf("已加载配置: %s", loadedConfigPath)
+	}
 
 	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(*port)))
 	if err != nil {
@@ -35,6 +45,12 @@ func main() {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServer(http.FS(web)))
+	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if err := json.NewEncoder(w).Encode(cfg.toPublic()); err != nil {
+			log.Printf("发送配置: %v", err)
+		}
+	})
 	historyOperations := map[string]chan struct{}{
 		"codex": make(chan struct{}, 1),
 		"agy":   make(chan struct{}, 1),
@@ -189,11 +205,6 @@ func main() {
 			http.Error(w, "不支持所选终端。", http.StatusBadRequest)
 			return
 		}
-		profileOverride := r.URL.Query().Get("profile")
-		if profileOverride != "" && profileOverride != "openai" && profileOverride != "company" {
-			http.Error(w, "不支持所选配置。", http.StatusBadRequest)
-			return
-		}
 		cwdOverride := r.URL.Query().Get("cwd")
 		if cwdOverride != "" {
 			var err error
@@ -215,11 +226,11 @@ func main() {
 		var err error
 		switch agent {
 		case "agy":
-			err = openAgyTerminal(ctx, *agyBinary, session, terminal, cwdOverride)
+			err = openAgyTerminal(ctx, cfg.ResumeCommands.Agy, session, terminal, cwdOverride)
 		case "pi":
-			err = openPiTerminal(ctx, *piBinary, session, terminal, cwdOverride)
+			err = openPiTerminal(ctx, cfg.ResumeCommands.Pi, session, terminal, cwdOverride)
 		default:
-			err = openTerminal(ctx, *binary, session, terminal, profileOverride, cwdOverride)
+			err = openTerminal(ctx, cfg.codexResumeCommand(session.Provider), session, terminal, cwdOverride)
 		}
 		if err != nil {
 			log.Printf("打开终端 %s (%s): %v", terminal, agent, err)
@@ -246,9 +257,8 @@ func main() {
 			http.Error(w, "无法读取启动参数。", http.StatusBadRequest)
 			return
 		}
-		switch request.Agent {
-		case "codex1", "codex7", "pi", "agy1":
-		default:
+		launcher, ok := cfg.findLauncher(request.Agent)
+		if !ok {
 			http.Error(w, "不支持所选 Agent。", http.StatusBadRequest)
 			return
 		}
@@ -263,8 +273,7 @@ func main() {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 		defer cancel()
-		// This is a fixed shell token so zsh can expand the configured alias.
-		if err := launchInTerminal(ctx, request.Terminal, cwd, request.Agent, "", true); err != nil {
+		if err := launchInTerminal(ctx, request.Terminal, cwd, launcher.Command, "", true); err != nil {
 			log.Printf("启动新会话 %s: %v", request.Agent, err)
 			http.Error(w, "无法启动新会话，请检查工作目录和所选终端。", http.StatusBadGateway)
 			return
@@ -405,6 +414,15 @@ func main() {
 		}
 		if err != nil {
 			log.Printf("更新 %s 会话: %v", agent, err)
+			var rpcErr *rpcError
+			if errors.As(err, &rpcErr) && rpcErr.Message != "" {
+				if strings.Contains(rpcErr.Message, "forked history still references it") {
+					http.Error(w, "无法删除：仍有派生（fork）会话引用了此会话，请先删除派生会话。", http.StatusConflict)
+					return
+				}
+				http.Error(w, rpcErr.Message, http.StatusBadGateway)
+				return
+			}
 			http.Error(w, "操作未确认成功。请查看启动面板的终端，或刷新后重试。", http.StatusBadGateway)
 			return
 		}

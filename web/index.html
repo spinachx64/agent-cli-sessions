@@ -80,6 +80,17 @@
 
     <div id="directories" class="dir-grid"></div>
     <div id="list-surface" class="list-surface" hidden>
+      <div id="bulk-bar" class="bulk-bar" hidden>
+        <label class="bulk-select-all">
+          <input id="bulk-select-all" type="checkbox">
+          <span id="bulk-select-label">全选</span>
+        </label>
+        <div id="bulk-actions" class="bulk-actions" hidden>
+          <button id="bulk-archive-btn" class="ctl-btn sm" type="button">批量归档</button>
+          <button id="bulk-delete-btn" class="danger-outline-btn sm" type="button">批量删除</button>
+          <button id="bulk-clear-btn" class="text-btn" type="button">取消选择</button>
+        </div>
+      </div>
       <ul id="sessions" aria-label="会话列表"></ul>
     </div>
   </main>
@@ -106,24 +117,7 @@
           <span aria-hidden="true">&gt;_</span>
           <span>终端</span>
         </button>
-        <button class="launch-chip" type="button" data-agent="codex1" title="启动 codex1（openai）">
-          <img class="codex-logo" src="/brands/codex-light.png" alt="">
-          <span>codex1</span>
-          <span class="chip-sub">openai</span>
-        </button>
-        <button class="launch-chip" type="button" data-agent="codex7" title="启动 codex7（company）">
-          <img class="codex-logo" src="/brands/codex-light.png" alt="">
-          <span>codex7</span>
-          <span class="chip-sub">company</span>
-        </button>
-        <button class="launch-chip" type="button" data-agent="agy1" title="启动 Antigravity（agy1）">
-          <img src="/brands/antigravity.svg" alt="">
-          <span>agy1</span>
-        </button>
-        <button class="launch-chip" type="button" data-agent="pi" title="启动 Pi（pi）">
-          <img src="/brands/pi.svg" alt="">
-          <span>pi</span>
-        </button>
+        <div id="directory-launcher-items" class="launch-strip-items"></div>
       </div>
     </header>
     <div class="modal-body">
@@ -154,7 +148,7 @@
           <input id="launch-path" type="text" placeholder="粘贴完整路径或输入 ~/…" spellcheck="false" autocomplete="off" autofocus>
           <button id="launch-browse" class="ctl-btn" type="button">浏览…</button>
         </div>
-        <div class="dir-tags">
+        <div id="launch-favorites-wrap" class="dir-tags" hidden>
           <span class="dir-tags-label">常用：</span>
           <div id="launch-favorites" class="dir-tags-list" role="group" aria-label="常用目录"></div>
         </div>
@@ -166,24 +160,7 @@
 
       <div class="form-field">
         <span class="form-label">选择 Agent / 模型配置启动</span>
-        <div class="agent-grid">
-          <button class="agent-tile" type="button" data-choose-agent="codex1">
-            <img class="codex-logo" src="/brands/codex-light.png" alt="">
-            <div><strong>Codex · codex1</strong><span>openai (p_on)</span></div>
-          </button>
-          <button class="agent-tile" type="button" data-choose-agent="codex7">
-            <img class="codex-logo" src="/brands/codex-light.png" alt="">
-            <div><strong>Codex · codex7</strong><span>company profile</span></div>
-          </button>
-          <button class="agent-tile" type="button" data-choose-agent="agy1">
-            <img src="/brands/antigravity.svg" alt="">
-            <div><strong>Antigravity · agy1</strong><span>跳过权限确认</span></div>
-          </button>
-          <button class="agent-tile" type="button" data-choose-agent="pi">
-            <img src="/brands/pi.svg" alt="">
-            <div><strong>Pi · pi</strong><span>默认启动</span></div>
-          </button>
-        </div>
+        <div id="launch-agent-grid" class="agent-grid"></div>
       </div>
 
       <button id="launch-directory-terminal" class="ctl-btn full-width" type="button" disabled>

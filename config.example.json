@@ -1,0 +1,37 @@
+{
+  "launchers": [
+    {
+      "id": "codex",
+      "label": "Codex",
+      "sub": "default",
+      "brand": "codex",
+      "command": "codex"
+    },
+    {
+      "id": "agy",
+      "label": "Antigravity",
+      "sub": "agy",
+      "brand": "agy",
+      "command": "agy"
+    },
+    {
+      "id": "pi",
+      "label": "Pi",
+      "sub": "pi",
+      "brand": "pi",
+      "command": "pi"
+    }
+  ],
+  "resumeCommands": {
+    "codex": "codex",
+    "codexByProvider": {},
+    "agy": "agy",
+    "pi": "pi"
+  },
+  "favoriteDirectories": [
+    {
+      "label": "workspace",
+      "path": "~/workspace"
+    }
+  ]
+}

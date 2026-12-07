@@ -19,87 +19,48 @@ const openITermScript = `on run argv
 	end tell
 end run`
 
-func openTerminal(ctx context.Context, binary string, session session, terminal, profileOverride, cwdOverride string) error {
-	codex, err := exec.LookPath(binary)
-	if err != nil {
-		return err
-	}
-	codex, err = filepath.Abs(codex)
-	if err != nil {
-		return err
-	}
+func openTerminal(ctx context.Context, command string, session session, terminal, cwdOverride string) error {
 	cwd := session.CWD
 	if cwdOverride != "" {
 		cwd = cwdOverride
 	}
-	provider := session.Provider
-	if profileOverride != "" {
-		provider = profileOverride
+	if strings.TrimSpace(command) == "" {
+		command = "codex"
 	}
-
-	args := []string{codex, "resume"}
-	// The company provider is configured via the user's company profile.
-	if provider == "company" {
-		args = append(args, "--profile", "company")
-	}
-	args = append(args, "-C", cwd, "--", session.ID)
+	args := []string{"resume", "-C", cwd, "--", session.ID}
 	for i, arg := range args {
 		args[i] = shellQuote(arg)
 	}
-	setup := ""
-	if provider == "openai" {
-		setup = "if ! p_on; then\n" +
-			"  printf 'p_on 未能启用代理，请检查上方报错。\\n' >&2\n" +
-			"  exec /bin/zsh -il\nfi\n"
-	}
-	return launchInTerminal(ctx, terminal, cwd, strings.Join(args, " "), setup, setup != "")
+	fullCommand := command + " " + strings.Join(args, " ")
+	return launchInTerminal(ctx, terminal, cwd, fullCommand, "", true)
 }
 
-func openAgyTerminal(ctx context.Context, binary string, session session, terminal, cwdOverride string) error {
-	agy, err := exec.LookPath(binary)
-	if err != nil {
-		return err
-	}
-	agy, err = filepath.Abs(agy)
-	if err != nil {
-		return err
-	}
+func openAgyTerminal(ctx context.Context, command string, session session, terminal, cwdOverride string) error {
 	cwd := session.CWD
 	if cwdOverride != "" {
 		cwd = cwdOverride
 	}
-	args := []string{agy, "--dangerously-skip-permissions", "--resume", session.ID}
-	for i, arg := range args {
-		args[i] = shellQuote(arg)
+	if strings.TrimSpace(command) == "" {
+		command = "agy"
 	}
-	setup := "if ! p_on; then\n" +
-		"  printf 'p_on 未能启用代理，请检查上方报错。\\n' >&2\n" +
-		"  exec /bin/zsh -il\nfi\n"
-	return launchInTerminal(ctx, terminal, cwd, strings.Join(args, " "), setup, true)
+	fullCommand := command + " --resume " + shellQuote(session.ID)
+	return launchInTerminal(ctx, terminal, cwd, fullCommand, "", true)
 }
 
-func openPiTerminal(ctx context.Context, binary string, session session, terminal, cwdOverride string) error {
-	piBin, err := exec.LookPath(binary)
-	if err != nil {
-		return err
-	}
-	piBin, err = filepath.Abs(piBin)
-	if err != nil {
-		return err
-	}
+func openPiTerminal(ctx context.Context, command string, session session, terminal, cwdOverride string) error {
 	cwd := session.CWD
 	if cwdOverride != "" {
 		cwd = cwdOverride
+	}
+	if strings.TrimSpace(command) == "" {
+		command = "pi"
 	}
 	target := session.Path
 	if target == "" {
 		target = session.ID
 	}
-	args := []string{piBin, "--session", target}
-	for i, arg := range args {
-		args[i] = shellQuote(arg)
-	}
-	return launchInTerminal(ctx, terminal, cwd, strings.Join(args, " "), "", true)
+	fullCommand := command + " --session " + shellQuote(target)
+	return launchInTerminal(ctx, terminal, cwd, fullCommand, "", true)
 }
 
 func openDirectoryTerminal(ctx context.Context, terminal, cwd string) error {
