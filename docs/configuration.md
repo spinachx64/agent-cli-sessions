@@ -21,7 +21,7 @@
 | 字段 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | `enabledAgents` | `string[]` | `["codex", "agy", "pi", "claude"]` | 启用哪些 CLI 标签。删除某项后，对应 Tab、聚合数据与快捷启动按钮均不会加载。 |
-| `defaultTerminal` | `string` | macOS: `"iterm2"`<br>Windows: `"wt"` 或 `"powershell"` | 默认打开的终端应用。macOS 可选 `"iterm2"` / `"terminal"`；Windows 可选 `"wt"` / `"powershell"` / `"cmd"`。在网页设置栏切换后由浏览器本地记忆覆盖。 |
+| `defaultTerminal` | `string` | macOS: `"terminal"`<br>Windows: `"wt"` 或 `"powershell"` | 默认打开的终端应用。macOS 可选 `"terminal"` / `"iterm2"`；Windows 可选 `"wt"` / `"powershell"` / `"cmd"`。在网页设置栏切换后由浏览器本地记忆覆盖。 |
 | `itermMode` | `string` | `"window"` | 仅 macOS + iTerm2 生效：`"window"`（新建窗口）、`"tab"`（当前窗口新标签页）、`"by-directory"`（按工作目录组织窗口）。 |
 | `maxPinned` | `number` | `8` | 允许同时置顶的最大数量上限（置顶卡片与会话均按时间倒序排在最前）。 |
 | `launchers` | `Launcher[]` | 已启用 Agent 的默认命令 | 目录卡片悬停、目录弹窗与「新目录启动」中的快捷启动器列表。按 `brand` 与默认配置合并：未配置的已启用品牌会自动保留默认启动器。 |

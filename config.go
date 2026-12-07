@@ -115,8 +115,8 @@ func supportedTerminals() []terminalOption {
 		}
 	}
 	return []terminalOption{
-		{ID: "iterm2", Label: "iTerm2"},
 		{ID: "terminal", Label: "系统默认终端"},
+		{ID: "iterm2", Label: "iTerm2"},
 	}
 }
 
@@ -139,7 +139,7 @@ func platformDefaultTerminal() string {
 		}
 		return "powershell"
 	}
-	return "iterm2"
+	return "terminal"
 }
 
 func isValidITermMode(mode string) bool {
