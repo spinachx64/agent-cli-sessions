@@ -11,9 +11,12 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
+	"os/signal"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -30,10 +33,32 @@ func main() {
 	claudeBinary := flag.String("claude", "claude", "path to the Claude Code CLI")
 	configPath := flag.String("config", "", "path to optional JSON config file")
 	showVersion := flag.Bool("version", false, "print version and exit")
+	daemonMode := flag.Bool("d", false, "run server in the background")
+	daemonLong := flag.Bool("daemon", false, "run server in the background")
+	stopMode := flag.Bool("stop", false, "stop the background server")
+	statusMode := flag.Bool("status", false, "show background server status")
 	flag.Parse()
 
 	if *showVersion {
 		fmt.Printf("agent-cli-sessions %s\n", version)
+		return
+	}
+	if *stopMode {
+		if err := stopDaemon(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if *statusMode {
+		if err := printDaemonStatus(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if (*daemonMode || *daemonLong) && os.Getenv(daemonEnvKey) != "1" {
+		if err := startDaemon(); err != nil {
+			log.Fatal(err)
+		}
 		return
 	}
 
@@ -582,6 +607,24 @@ func main() {
 			mux.ServeHTTP(w, r)
 		}),
 	}
+	if os.Getenv(daemonEnvKey) == "1" {
+		if err := writeDaemonState(listener.Addr().String()); err != nil {
+			log.Printf("写入 PID 文件失败: %v", err)
+		}
+		defer removeDaemonStateIfSelf()
+	}
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-sigCh
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = server.Shutdown(ctx)
+	}()
+
 	fmt.Printf("Agent CLI Sessions %s  http://%s\n", version, listener.Addr())
-	log.Fatal(server.Serve(listener))
+	if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
 }

@@ -45,16 +45,27 @@ go install github.com/spinachx64/agent-cli-sessions@latest
 - 从 [GitHub Releases](https://github.com/spinachx64/agent-cli-sessions/releases) 下载对应平台的 `.tar.gz` / `.zip` 压缩包，解压后直接运行。
 - 或克隆仓库后在源码目录执行 `go run .`。
 
-## 启动与参数
+## 启动与后台管理
 
-安装完成后运行：
+前台运行：
 
 ```sh
 agent-cli-sessions
 ```
 
+后台守护模式运行与维护：
+
+```sh
+agent-cli-sessions -d        # 后台启动（等同 -daemon）
+agent-cli-sessions -status   # 查看后台运行状态、地址与日志路径
+agent-cli-sessions -stop     # 停止后台服务
+```
+
 在浏览器打开终端打印的地址（默认 `http://127.0.0.1:8787`）。常用参数：
 
+- `-d` / `-daemon`：后台运行，日志写入配置目录的 `server.log`
+- `-stop`：停止后台运行的服务
+- `-status`：查看后台服务运行状态
 - `-port 0`：自动选择空闲端口
 - `-codex /path/to/codex`：指定 Codex CLI 路径
 - `-agy /path/to/agy`：指定 Antigravity CLI 路径
