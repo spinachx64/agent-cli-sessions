@@ -508,13 +508,17 @@ function directoryCard(cwd, items) {
   countBadge.title = `${items.length} 个会话`;
   const stats = element('div', '', 'dir-card-stats');
   if (currentAgent === 'all') {
-    const presentAgents = [...new Set(items.map(s => sessionAgent(s)))];
-    if (presentAgents.length > 0) {
+    const countsByAgent = new Map();
+    for (const s of items) {
+      const ag = sessionAgent(s);
+      countsByAgent.set(ag, (countsByAgent.get(ag) || 0) + 1);
+    }
+    if (countsByAgent.size > 0) {
       const icons = element('span', '', 'dir-agent-icons');
-      for (const ag of presentAgents) {
+      for (const [ag, n] of countsByAgent) {
         const logo = createBrandLogo(ag);
         if (logo) {
-          logo.title = agentConfig[ag]?.name || ag;
+          logo.title = `${agentConfig[ag]?.name || ag}：${n} 个会话`;
           icons.append(logo);
         }
       }
